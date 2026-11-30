@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-11-30
+
+### Added
+- **Orchestrator Planner & Executor Configuration (`/orchestrator`) (#69)**:
+  - Interactive 4-axis configuration panel (planner family, planner effort, executor family, and executor effort) reachable from the collapsed `🎭 Orchestrator` entry in `/models`, the `menu:orchestrator` callback, or the new `/orchestrator` command.
+  - Role-filtered Planner (`Gemini 4 Neon`, `Gemini 4 Carbon`, `Gemini 4 Argon`, `Claude Opus`) and Executor (`Gemini 4 Hydrogen`, `Claude Sonnet`) families derived dynamically from `agy models` while honoring `AGY_ALLOWED_MODELS`.
+  - Per-session overrides passed to AGY CLI through `--settings '{"orchestrator":{"planner":"<Label>","executor":"<Label>"}}'` without mutating the global `~/.gemini/antigravity-cli/settings.json`.
+  - `/orchestrator planner <model>`, `/orchestrator executor <model>`, and `/orchestrator reset` subcommands, plus `AGY_ORCHESTRATOR_PLANNER` and `AGY_ORCHESTRATOR_EXECUTOR` environment defaults persisted via `/setdefault`.
+  - Session-level pairing overrides are cleared on `/new`, while environment defaults remain intact.
+- **Session Lifecycle Commands (#65, #66)**:
+  - `/btw QUESTION`: Ask a side question in one-shot mode without altering the active conversation history.
+  - `/fork [TITLE]` (alias `/branch`): Clone the active conversation into a new parallel branch.
+  - `/rewind [TURNS]` (alias `/undo`): Roll the active conversation history back by `N` turns.
+  - Busy guards reject `/fork` and `/rewind` while a prompt or custom turn is active or queued, with defensive SQLite schema validation and orphaned-file cleanup.
+- **Dynamic Forum Topic Short Names (#64)**: Opt-in `/autotopic` renaming with compact 1-emoji labels after Turn 1, configurable through `TELEGRAM_AUTO_TOPIC_RENAME`, `TELEGRAM_AUTO_TOPIC_MODEL`, `TELEGRAM_TOPIC_RESET_PREFIX`, and `TELEGRAM_ENABLE_TOPICS`.
+- **Quoted & Replied Message Context (#62)**: Prompts now include the content of quoted or replied-to messages, with command and quick-button precedence preserved.
+- **Media Group Album Batching (#60)**: Media group albums are batched and debounced into a unified turn, accumulating every caption without attachment shadowing across media types.
+- **Gemini 4 & Claude 5.5 Model Families (#67, #68)**: Added Gemini 4 Neon/Hydrogen/Argon families, Orchestrator models, and Claude 5.5 defaults, with runtime enforcement of `AGY_ALLOWED_MODELS` and custom models shown in the keyboard.
+
+### Changed
+- **Centralized `--effort` Handling (#69)**: Extracted `modelSupportsEffortFlag` so `--effort` is omitted for effort-suffixed models (`-low`, `-medium`, `-high`, `-xhigh`, `-max`), parenthesized effort labels, Claude models, and all Orchestrator models across the runner, topic namer, and STT service.
+- **Defensive `--effort` Retry (#69)**: `runAgy` now retries once without `--effort` when AGY reports an effort conflict or unsupported flag, covering defaults set directly in `settings.json`.
+- **PTY Report Parsing Refactor (#61)**: `/usage`, `/credits`, and `/context` parsing moved into a pure, fixture-tested domain layer with resilient quota/credits/context extraction.
+
+### Fixed
+- **systemd Service Restart (#69)**: `/update` and `/restart` now prioritize system-level `systemctl restart agy-telegram.service` when running as root, falling back to `--user` (and vice versa for non-root) with anti-rebound guarding.
+- **Quota Report Parsing (#63, #70, #71)**: Section headers are matched at line start only, the Gemini 4 Argon section is supported, epoch `reset_time` values are handled, aborts are tolerated, and the PTY viewport is enlarged.
+
 ## [0.8.0] - 2026-10-03
 
 ### Added
@@ -241,6 +269,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standalone AGY Telegram gateway
 - TypeScript migration
 
+[0.9.0]: https://github.com/ardiannurcahya/antigravity-cli-telegram-bot/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/ardiannurcahya/antigravity-cli-telegram-bot/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ardiannurcahya/antigravity-cli-telegram-bot/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/ardiannurcahya/antigravity-cli-telegram-bot/compare/v0.5.0...v0.6.0

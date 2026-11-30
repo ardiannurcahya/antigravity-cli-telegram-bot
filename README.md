@@ -11,7 +11,7 @@ streamed progress, model controls, and a hardened systemd deployment.
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![CI](https://github.com/ardiannurcahya/antigravity-cli-telegram-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/ardiannurcahya/antigravity-cli-telegram-bot/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agy-telegram?logo=npm&logoColor=white)](https://www.npmjs.com/package/agy-telegram)
-[![Tests](https://img.shields.io/badge/tests-170%20passing-2ea44f)](./test)
+[![Tests](https://img.shields.io/badge/tests-283%20passing-2ea44f)](./test)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](./LICENSE)
 
 </div>
@@ -56,6 +56,7 @@ service under a dedicated Unix user.
 - Voice note Speech-to-Text (STT) transcription with provider choice (`whisper-local`, `gemini`, `agy`).
 - Text-to-Speech (TTS) voice responses using `edge-tts` with selectable multilingual neural voices and smart playback modes (`off`, `auto`, `voice-only`, `voice-and-text`).
 - Per-chat model, effort, execution mode, and sandbox settings.
+- Orchestrator planner/executor pairing with role-filtered model families and an interactive 4-axis panel (`/orchestrator`).
 - Persistent reply keyboard beside the Telegram input.
 - Persistent keyboard limited to Model and Mode controls.
 - Inline pickers for model, effort, mode, and sandbox selection.
@@ -71,7 +72,7 @@ service under a dedicated Unix user.
 - Per-turn and accumulated token usage when AGY provides usage data.
 - Long replies uploaded as Markdown documents.
 - Process-group timeout and hard cancellation.
-- Strict TypeScript build with an automated test suite (139 passing tests).
+- Strict TypeScript build with an automated test suite (283 tests).
 - Clean modular architecture (`domain`, `infra`, `router`, `telegram`, `ui`, `usecases`).
 - Hardened security: Bitwise 128-bit IPv6 SSRF protection, strict path containment (`isWithin`), secret scrubbing, and safe permission defaults.
 - Dangerous plugin, update, install, and permission operations require an explicit second confirmation.
@@ -242,6 +243,8 @@ system prefix.
 | `/models` | Open the allowed model picker. |
 | `/model` | Show the current model. |
 | `/model ID` | Select an allowed model. |
+| `/orchestrator [planner\|executor\|reset]` | Configure the Orchestrator planner/executor pairing and per-role effort. |
+| `/setdefault` | Persist the current model, effort, mode, sandbox, and Orchestrator pairing as service defaults. |
 | `/effort` | Show the current reasoning effort. |
 | `/effort LEVEL` | Set `low`, `medium`, or `high` effort. |
 | `/mode` | Show the current execution mode. |
@@ -297,6 +300,34 @@ non-interactive flag surface shown by `agy --help`, including repeatable
 aliases. Arguments are passed directly to AGY and never through a shell.
 By default, the process working directory is fixed by `AGY_WORKSPACE`, and can be
 dynamically scoped per session or forum topic using `/workspace`.
+
+### Orchestrator Configuration (/orchestrator)
+
+When `agy models` exposes Orchestrator models, `/models` collapses them into a single
+`🎭 Orchestrator` entry. Selecting it activates the Orchestrator and opens an
+interactive 4-axis configuration panel:
+
+- **Planner family**: `Gemini 4 Neon`, `Gemini 4 Carbon`, `Gemini 4 Argon`, or `Claude Opus`.
+- **Planner effort**: supported effort variants for the selected planner family.
+- **Executor family**: `Gemini 4 Hydrogen` or `Claude Sonnet`.
+- **Executor effort**: supported effort variants for the selected executor family.
+
+Planner and executor families are derived from the live `agy models` output and
+filtered by `AGY_ALLOWED_MODELS`, so unavailable families never appear in the panel.
+
+```bash
+/orchestrator                            # Open the configuration panel
+/orchestrator planner gemini-4-neon-high # Set the planner
+/orchestrator executor claude-sonnet-5-5-high
+/orchestrator reset                      # Clear the pairing and use AGY defaults
+```
+
+Overrides are passed per session through
+`--settings '{"orchestrator":{"planner":"...","executor":"..."}}'` and never
+modify the global `~/.gemini/antigravity-cli/settings.json`. Use `/setdefault`
+(or `AGY_ORCHESTRATOR_PLANNER` and `AGY_ORCHESTRATOR_EXECUTOR`) to persist a
+pairing across new sessions and restarts; `/new` clears session-level overrides
+but keeps those defaults.
 
 ### Workspace Scoping & Lifecycle (/workspace)
 
@@ -484,6 +515,8 @@ following variables are supported:
 | `AGY_MODEL` | Empty | Default model. Empty uses AGY's default model. |
 | `AGY_EFFORT` | `high` | Default reasoning effort: `low`, `medium`, or `high`. |
 | `AGY_AGENT` | Empty | Optional default custom agent passed as `--agent`. |
+| `AGY_ORCHESTRATOR_PLANNER` | Empty | Default Orchestrator planner model ID or label (see `/orchestrator`). |
+| `AGY_ORCHESTRATOR_EXECUTOR` | Empty | Default Orchestrator executor model ID or label (see `/orchestrator`). |
 | `AGY_ALLOW_DANGEROUSLY_SKIP_PERMISSIONS` | `1` | Full-control default: automatically approve AGY tool permissions for normal prompts. |
 | `AGY_ALLOWED_MODELS` | All known models | Comma-separated allowlist used by `/models` and `/model`. |
 | `AGY_TIMEOUT_MS` | `1800000` | Maximum AGY runtime in milliseconds. |
@@ -496,7 +529,6 @@ following variables are supported:
 | `TELEGRAM_AUTO_TOPIC_MODEL` | Empty | Optional model override for topic short-name generation (falls back to `AGY_MODEL` or `STT_AGY_MODEL`). |
 | `TELEGRAM_TOPIC_RESET_PREFIX` | Empty | Optional custom prefix when resetting auto-renamed topics on `/new` (e.g. `T` -> `T1`, `T5`; defaults to `General` / `Topic <id>`). |
 | `STATE_FILE` | `/var/lib/agy-telegram/state.json` | Persistent offset, sessions, settings, and usage. |
-
 | `TEMP_DIR` | `/var/lib/agy-telegram/tmp` | Runtime temporary directory. |
 | `LOG_LEVEL` | `info` | Reserved logging-level setting. |
 | `STT_PROVIDER` | `none` | Speech-to-Text provider: `whisper-local`, `gemini`, `agy`, or `none`. |
@@ -520,20 +552,23 @@ and models outside the configured model allowlist.
 
 The built-in model allowlist currently includes:
 
-- `gemini-3.8-flash-high`
-- `gemini-3.8-flash-medium`
-- `gemini-3.8-flash-low`
-- `gemini-3.7-flash-high`
-- `gemini-3.7-flash-medium`
-- `gemini-3.7-flash-low`
-- `gemini-3.6-flash-high`
-- `gemini-3.6-flash-medium`
-- `gemini-3.6-flash-low`
-- `gemini-3.1-pro-high`
-- `gemini-3.1-pro-low`
-- `claude-sonnet-4-6`
-- `claude-opus-4-6-thinking`
-- `gpt-oss-120b-medium`
+- **Gemini 4 Neon**: `gemini-4-neon-xhigh`, `gemini-4-neon-high`, `gemini-4-neon-medium`, `gemini-4-neon-low`
+- **Gemini 4 Hydrogen**: `gemini-4-hydrogen-xhigh`, `gemini-4-hydrogen-high`, `gemini-4-hydrogen-medium`, `gemini-4-hydrogen-low`
+- **Gemini 4 Argon**: `gemini-4-argon-high`, `gemini-4-argon-medium`, `gemini-4-argon-low`
+- **Orchestrator**: `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-g1-pro`
+- **Gemini 3.8 Flash**: `gemini-3.8-flash-high`, `gemini-3.8-flash-medium`, `gemini-3.8-flash-low`
+- **Gemini 3.7 Flash**: `gemini-3.7-flash-high`, `gemini-3.7-flash-medium`, `gemini-3.7-flash-low`
+- **Gemini 3.6 Flash**: `gemini-3.6-flash-high`, `gemini-3.6-flash-medium`, `gemini-3.6-flash-low`
+- **Gemini 3.1 Pro**: `gemini-3.1-pro-high`, `gemini-3.1-pro-low`
+- **Claude Opus 5.5**: `claude-opus-5-5-high`, `claude-opus-5-5-medium`, `claude-opus-5-5-low`
+- **Claude Sonnet 5.5**: `claude-sonnet-5-5-high`, `claude-sonnet-5-5-medium`, `claude-sonnet-5-5-low`
+- **Claude 4.6**: `claude-sonnet-4-6`, `claude-opus-4-6-thinking`
+- **GPT-OSS**: `gpt-oss-120b-medium`
+
+`AGY_ALLOWED_MODELS` can narrow this list, and `/models` reflects the live
+`agy models` output, including custom models. Orchestrator entries are collapsed
+into a single `🎭 Orchestrator` picker (see
+[Orchestrator Configuration](#orchestrator-configuration-orchestrator)).
 
 AGY may expose usage fields such as input, output, thinking, cache-read, and
 total tokens. The gateway displays values supplied by AGY and does not estimate
