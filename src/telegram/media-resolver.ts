@@ -138,8 +138,8 @@ export async function findReferencedMediaFiles(text: string, workspaceDir?: stri
     candidates.add(rawPath);
   }
 
-  // 3. MEDIA: tags (e.g. MEDIA:/path/to/img.png from skills or tools)
-  const mediaTagRegex = /\bMEDIA:(?:file:\/\/)?([^\s\n\r"']+\.(?:png|jpe?g|webp|gif|svg))\b/gi;
+  // 3. MEDIA: tags (e.g. MEDIA:/path/to/img.png or MEDIA:/path/to/doc.pdf from skills or tools)
+  const mediaTagRegex = /\bMEDIA:(?:file:\/\/)?([^\s\n\r"']+\.(?:png|jpe?g|webp|gif|svg|pdf|mp4|mp3|wav|docx|xlsx|pptx|csv|zip|gpx))\b/gi;
   for (const match of text.matchAll(mediaTagRegex)) {
     candidates.add(match[1].trim());
   }
