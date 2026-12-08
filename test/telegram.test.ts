@@ -109,22 +109,26 @@ test("formatTelegramHtml preserves double quotes in code blocks without escaping
 test("findReferencedMediaFiles detects markdown images and file paths", async () => {
   const tmpImg = path.join(os.tmpdir(), `test-img-${Date.now()}.png`);
   const tmpImg2 = path.join(os.tmpdir(), `test-img2-${Date.now()}.png`);
-  const tmpImg3 = path.join(os.tmpdir(), `test-img3-${Date.now()}.png`);
-  await fs.writeFile(tmpImg, "fake png content");
-  await fs.writeFile(tmpImg2, "fake png content 2");
-  await fs.writeFile(tmpImg3, "fake png content 3");
-  try {
-    const text = `Here is the architecture chart:\n\n![Arch](${tmpImg})\n\nAnd check file://${tmpImg}\n\nMEDIA:${tmpImg2}\n\nScreenshot saved to: ${tmpImg3}`;
-    const media = await findReferencedMediaFiles(text);
-    assert.equal(media.length, 3);
-    assert.ok(media.includes(tmpImg));
-    assert.ok(media.includes(tmpImg2));
-    assert.ok(media.includes(tmpImg3));
-  } finally {
-    await fs.unlink(tmpImg).catch(() => undefined);
-    await fs.unlink(tmpImg2).catch(() => undefined);
-    await fs.unlink(tmpImg3).catch(() => undefined);
-  }
+    const tmpImg3 = path.join(os.tmpdir(), `test-img3-${Date.now()}.png`);
+    const tmpPdf = path.join(os.tmpdir(), `test-doc-${Date.now()}.pdf`);
+    await fs.writeFile(tmpImg, "fake png content");
+    await fs.writeFile(tmpImg2, "fake png content 2");
+    await fs.writeFile(tmpImg3, "fake png content 3");
+    await fs.writeFile(tmpPdf, "%PDF-1.4 fake pdf");
+    try {
+      const text = `Here is the architecture chart:\n\n![Arch](${tmpImg})\n\nAnd check file://${tmpImg}\n\nMEDIA:${tmpImg2}\n\nMEDIA:${tmpPdf}\n\nScreenshot saved to: ${tmpImg3}`;
+      const media = await findReferencedMediaFiles(text);
+      assert.equal(media.length, 4);
+      assert.ok(media.includes(tmpImg));
+      assert.ok(media.includes(tmpImg2));
+      assert.ok(media.includes(tmpImg3));
+      assert.ok(media.includes(tmpPdf));
+    } finally {
+      await fs.unlink(tmpImg).catch(() => undefined);
+      await fs.unlink(tmpImg2).catch(() => undefined);
+      await fs.unlink(tmpImg3).catch(() => undefined);
+      await fs.unlink(tmpPdf).catch(() => undefined);
+    }
 });
 
 test("findReferencedMediaFiles blocks private IP and localhost web images (SSRF protection)", async () => {
