@@ -193,7 +193,6 @@ async function executeCronRun(
     timedOut = true;
     controller.abort();
   }, jobTimeoutMs);
-  timeoutTimer.unref?.();
 
   const settings = settingsFor(context, job.chatId);
   const effectiveAgyConfig = {
