@@ -182,6 +182,18 @@ export interface AgyConfig {
   projectsRoot: string;
 }
 
+export interface CronConfig {
+  enabled: boolean;
+  storeFile: string;
+  timezone?: string;
+  minIntervalMs: number;
+  maxJobsPerChat: number;
+  maxJobsGlobal: number;
+  jobTimeoutMs: number;
+  maxConcurrent: number;
+  maxQueueSize: number;
+}
+
 export interface AppConfig {
   telegram: {
     token: string;
@@ -219,6 +231,7 @@ export interface AppConfig {
     timeoutMs: number;
   };
   queue: { maxSize: number };
+  cron?: CronConfig;
   stateFile: string;
   tempDir: string;
   logLevel: string;

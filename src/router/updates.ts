@@ -373,6 +373,7 @@ export async function handleUpdate(context: AppContext, update: TelegramUpdate):
     }
     if (buttonText === "🛑 Stop" || buttonText === "🛑 Cancel" || buttonText === "Stop" || buttonText === "Cancel") {
       context.pendingDangerousCommands?.delete(String(sessionKey));
+      context.pendingCronConfirmations?.delete(String(sessionKey));
       context.controllers?.get(controllerKey("prompt", sessionKey))?.abort();
       context.controllers?.get(controllerKey("custom", sessionKey))?.abort();
       context.controllers?.get(controllerKey("subagent_poller", sessionKey))?.abort();

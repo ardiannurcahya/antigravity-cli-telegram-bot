@@ -22,7 +22,11 @@ export type CallbackAction =
   | { kind: "toggle"; option: string }
   | { kind: "set"; key: string; value: string }
   | { kind: "prompt"; text: string }
-  | { kind: "dismiss" };
+  | { kind: "dismiss" }
+  | { kind: "cron-list"; scope: "chat" | "all" }
+  | { kind: "cron-run"; jobId: string; scope: "chat" | "all" }
+  | { kind: "cron-toggle"; jobId: string; scope: "chat" | "all" }
+  | { kind: "cron-delete"; jobId: string; scope: "chat" | "all" };
 
 const RESUME_PAGE_PREFIX = "resume:page:";
 const RESUME_USE_PREFIX = "resume:use:";
@@ -70,6 +74,22 @@ export function parseCallbackAction(data: string): CallbackAction | null {
     const key = parts.join(":");
     return { kind: "set", key, value };
   }
+  if (data.startsWith("cron:")) {
+    const parts = data.split(":");
+    const sub = parts[1];
+    if (sub === "list" && parts.length === 3 && (parts[2] === "chat" || parts[2] === "all")) {
+      return { kind: "cron-list", scope: parts[2] };
+    }
+    if ((sub === "run" || sub === "toggle" || sub === "delete") && parts.length === 4) {
+      const jobId = parts[2]?.trim();
+      const scope = parts[3];
+      if (!jobId || (scope !== "chat" && scope !== "all")) return null;
+      if (sub === "run") return { kind: "cron-run", jobId, scope };
+      if (sub === "toggle") return { kind: "cron-toggle", jobId, scope };
+      return { kind: "cron-delete", jobId, scope };
+    }
+    return null;
+  }
   return null;
 }
 
@@ -95,5 +115,9 @@ export function serializeCallbackData(action: CallbackAction): string {
     case "set": return `set:${action.key}:${action.value}`;
     case "prompt": return `prompt:${action.text}`;
     case "dismiss": return "action:dismiss";
+    case "cron-list": return `cron:list:${action.scope}`;
+    case "cron-run": return `cron:run:${action.jobId}:${action.scope}`;
+    case "cron-toggle": return `cron:toggle:${action.jobId}:${action.scope}`;
+    case "cron-delete": return `cron:delete:${action.jobId}:${action.scope}`;
   }
 }

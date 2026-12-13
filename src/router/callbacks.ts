@@ -28,6 +28,7 @@ import { cleanupSessionTempFiles } from "../usecases/session-cleanup.js";
 import { resetForumTopicNameIfAutoRenamed } from "../usecases/topic-reset.js";
 import { handleForkCommand } from "../usecases/fork-command.js";
 import { handleRewindCommand } from "../usecases/rewind-command.js";
+import { handleCronCallback } from "../usecases/cron-command.js";
 import type { TelegramCallbackQuery } from "../types.js";
 import { isWhisperInstalled, warmupWhisperLocal } from "../stt/stt-service.js";
 import { authorizedCallback } from "./auth.js";
@@ -46,7 +47,14 @@ export async function handleCallback(context: AppContext, callback: TelegramCall
 
   const chatId = sessionKeyForCallback(callback);
   const messageId = callback.message.message_id;
-  await context.telegram.answerCallbackQuery(callback.id).catch(() => undefined);
+  const isCronAction =
+    action.kind === "cron-list" ||
+    action.kind === "cron-run" ||
+    action.kind === "cron-toggle" ||
+    action.kind === "cron-delete";
+  if (!isCronAction) {
+    await context.telegram.answerCallbackQuery(callback.id).catch(() => undefined);
+  }
   if (action.kind === "noop") return;
 
   switch (action.kind) {
@@ -119,6 +127,12 @@ export async function handleCallback(context: AppContext, callback: TelegramCall
       enqueueJob(context, chatId, { kind: "prompt", prompt, wasVoiceInput: false });
       return;
     }
+    case "cron-list":
+    case "cron-run":
+    case "cron-toggle":
+    case "cron-delete":
+      await handleCronCallback(context, chatId, messageId, action, callback.id);
+      return;
   }
 }
 

@@ -41,6 +41,7 @@ import { handleMcpCommand } from "../usecases/mcp-command.js";
 import { handleBtwCommand } from "../usecases/btw-command.js";
 import { handleForkCommand } from "../usecases/fork-command.js";
 import { handleRewindCommand } from "../usecases/rewind-command.js";
+import { confirmPendingCronJob, handleCronCommand } from "../usecases/cron-command.js";
 import { escapeHtml } from "../telegram.js";
 import type { ChatId, TelegramMessage } from "../types.js";
 
@@ -609,6 +610,7 @@ command("/status")(async ({ context, chatId }) => {
 
 command("/cancel", "/kill", "/stop")(async ({ context, chatId }) => {
   context.pendingDangerousCommands.delete(String(chatId));
+  context.pendingCronConfirmations?.delete(String(chatId));
   context.controllers.get(controllerKey("prompt", chatId))?.abort();
   context.controllers.get(controllerKey("custom", chatId))?.abort();
   context.controllers.get(controllerKey("subagent_poller", chatId))?.abort();
@@ -692,10 +694,20 @@ command("/rewind", "/undo")(async ({ context, chatId, args }) => {
   await handleRewindCommand(context, chatId, args.join(" "));
 });
 
+command("/cron")(async ({ context, message, chatId, args }) => {
+  await handleCronCommand(context, message, chatId, args);
+});
+
 command("/agy-confirm")(async ({ context, chatId }) => {
   const pending = context.pendingDangerousCommands.get(String(chatId));
-  if (!pending) await reply(context, chatId, "There is no pending dangerous AGY command.", createMainKeyboard(settingsFor(context, chatId)));
-  else await runCustomAgy(context, chatId, pending, true);
+  if (pending) {
+    await runCustomAgy(context, chatId, pending, true);
+    return;
+  }
+  if (await confirmPendingCronJob(context, chatId)) {
+    return;
+  }
+  await reply(context, chatId, "There is no pending dangerous AGY command.", createMainKeyboard(settingsFor(context, chatId)));
 });
 
 export async function handleCommand(context: AppContext, message: TelegramMessage, command: string, args: string[]): Promise<boolean> {

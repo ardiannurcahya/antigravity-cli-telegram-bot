@@ -46,6 +46,12 @@ process.on("uncaughtException", (error) => {
 });
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
+    services.cron?.stop();
+    for (const [key, controller] of services.controllers) {
+      if (key.startsWith("cron:")) {
+        controller.abort();
+      }
+    }
     releaseInstanceLock(instanceLockPath);
     process.exit(0);
   });
