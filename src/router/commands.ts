@@ -707,7 +707,10 @@ command("/agy-confirm")(async ({ context, chatId }) => {
   if (await confirmPendingCronJob(context, chatId)) {
     return;
   }
-  await reply(context, chatId, "There is no pending dangerous AGY command.", createMainKeyboard(settingsFor(context, chatId)));
+  const msg = context.config.cron?.enabled
+    ? "There is no pending dangerous AGY command or scheduled task confirmation (confirmations expire after 5 minutes or on bot restart)."
+    : "There is no pending dangerous AGY command.";
+  await reply(context, chatId, msg, createMainKeyboard(settingsFor(context, chatId)));
 });
 
 export async function handleCommand(context: AppContext, message: TelegramMessage, command: string, args: string[]): Promise<boolean> {

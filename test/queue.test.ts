@@ -100,3 +100,46 @@ test("cancelForChat preserves cron jobs while cancelByKey drops them and calls o
   releaseBlocker();
   await new Promise((resolve) => setTimeout(resolve, 20));
 });
+
+test("cancelByPrefix drops queued cron jobs, cancels active cron jobs, and preserves manual jobs", async () => {
+  let droppedQueuedCron = false;
+  let droppedManual = false;
+  let releaseManual!: () => void;
+  const manualGate = new Promise<void>((resolve) => { releaseManual = resolve; });
+  let releaseCron!: () => void;
+  const cronGate = new Promise<void>((resolve) => { releaseCron = resolve; });
+
+  const queue = new JobQueue(8, async (job) => {
+    if (job.prompt === "manual-active") await manualGate;
+    if (job.cronJobId === "cron-active") await cronGate;
+  }, { maxConcurrent: 3, maxCronConcurrent: 1, maxCronQueued: 2 });
+
+  assert.equal(queue.enqueue({ chatId: 2, kind: "cron", priority: "low", queueKey: "cron:cron-active", cronJobId: "cron-active" }).accepted, true);
+  assert.equal(queue.enqueue({ chatId: 1, prompt: "manual-active" }).accepted, true);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(
+    queue.enqueue({
+      chatId: 2,
+      kind: "cron",
+      priority: "low",
+      queueKey: "cron:cron-queued",
+      cronJobId: "cron-queued",
+      onDrop: () => { droppedQueuedCron = true; },
+    }).accepted,
+    true
+  );
+  assert.equal(queue.enqueue({ chatId: 1, prompt: "manual-queued", onDrop: () => { droppedManual = true; } }).accepted, true);
+
+  const cancelled = queue.cancelByPrefix("cron:");
+  assert.equal(cancelled.removed, 1);
+  assert.equal(cancelled.activeCancelled, 1);
+  assert.equal(droppedQueuedCron, true);
+  assert.equal(droppedManual, false);
+  assert.equal(queue.statusForChat(1).queued, 1);
+  assert.ok(queue.statusForChat(1).active);
+
+  releaseCron();
+  releaseManual();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+});

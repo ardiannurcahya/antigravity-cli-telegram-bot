@@ -24,6 +24,7 @@ const CRON_USAGE_HTML = [
   "<b>Schedules:</b> <code>in 45m</code>, <code>every 6h</code>, <code>daily 08:30</code>, <code>weekdays 09:00</code>",
   "<b>Options:</b> Add <code>--accept-edits</code> to allow edits (requires <code>/agy-confirm</code>).",
   "<b>Silent mode:</b> Instruct the prompt to reply with exact <code>[CRON_SILENT]</code> when there is nothing to report.",
+  "<b>Security note:</b> Even in <code>plan</code> mode, unattended jobs reading external input (emails, PRs, web) still carry prompt-injection and MCP tool side-effect risks.",
 ].join("\n");
 
 export function parseCronAddInput(
@@ -187,7 +188,7 @@ export async function handleCronCommand(
           `• <b>Workspace:</b> <code>${escapeHtml(resolvedWs.resolvedPath)}</code>`,
           `• <b>Prompt:</b> ${escapeHtml(parsed.prompt.slice(0, 200))}`,
           "",
-          "Send <code>/agy-confirm</code> to create this scheduled task, or <code>/cancel</code> to discard it.",
+          "Send <code>/agy-confirm</code> within 5 minutes to create this scheduled task (cleared on bot restart), or <code>/cancel</code> to discard it.",
         ].join("\n"),
         createMainKeyboard(settings)
       );

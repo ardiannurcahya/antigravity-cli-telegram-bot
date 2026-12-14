@@ -126,6 +126,27 @@ export class JobQueue {
     return { removed: before - this.pending.length, activeCancelled };
   }
 
+  public cancelByPrefix(prefix: string): { removed: number; activeCancelled: number } {
+    const before = this.pending.length;
+    const kept: QueueJob[] = [];
+    for (const job of this.pending) {
+      if (jobKey(job).startsWith(prefix)) {
+        job.onDrop?.();
+      } else {
+        kept.push(job);
+      }
+    }
+    this.pending.splice(0, this.pending.length, ...kept);
+
+    let activeCancelled = 0;
+    for (const [key, active] of this.activeJobs.entries()) {
+      if (key.startsWith(prefix) && active.cancel()) {
+        activeCancelled += 1;
+      }
+    }
+    return { removed: before - this.pending.length, activeCancelled };
+  }
+
   public pendingForChat(chatId: ChatId): QueueJob[] {
     const key = String(chatId);
     return this.pending.filter((job) => jobKey(job) === key);

@@ -58,6 +58,23 @@ export function createAppServices(base: BaseServices): AppContext {
   return services;
 }
 
+/**
+ * Stops the cron scheduler, drops queued `cron:*` jobs, aborts in-flight
+ * `cron:*` controllers, and clears in-memory pending confirmations on shutdown.
+ */
+export function shutdownCronServices(
+  context: Pick<AppContext, "cron" | "queue" | "controllers" | "pendingCronConfirmations">
+): void {
+  context.cron?.stop();
+  context.queue?.cancelByPrefix("cron:");
+  for (const [key, controller] of context.controllers) {
+    if (key.startsWith("cron:")) {
+      controller.abort();
+    }
+  }
+  context.pendingCronConfirmations?.clear();
+}
+
 const BOT_COMMANDS: Array<{ command: string; description: string }> = [
   { command: "menu", description: "Show the bottom control keyboard" },
   { command: "new", description: "Start a new AGY conversation" },

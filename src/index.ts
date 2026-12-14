@@ -7,7 +7,7 @@ import { ConversationDatabase } from "./db.js";
 import { StateStore } from "./state.js";
 import { TelegramClient } from "./telegram.js";
 import { acquireInstanceLock, releaseInstanceLock } from "./infra/instance-lock.js";
-import { createAppServices, createBot } from "./bot.js";
+import { createAppServices, createBot, shutdownCronServices } from "./bot.js";
 import { warmupWhisperLocal } from "./stt/stt-service.js";
 
 dns.setDefaultResultOrder?.("ipv4first");
@@ -44,14 +44,12 @@ process.on("unhandledRejection", (reason) => {
 process.on("uncaughtException", (error) => {
   console.error("[process] Uncaught Exception:", error);
 });
+let shuttingDown = false;
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
-    services.cron?.stop();
-    for (const [key, controller] of services.controllers) {
-      if (key.startsWith("cron:")) {
-        controller.abort();
-      }
-    }
+    if (shuttingDown) return;
+    shuttingDown = true;
+    shutdownCronServices(services);
     releaseInstanceLock(instanceLockPath);
     process.exit(0);
   });

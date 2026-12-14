@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createAppServices } from "../src/bot.js";
-import { CRON_SILENT_TOKEN } from "../src/cron/index.js";
+import { createAppServices, shutdownCronServices } from "../src/bot.js";
+import { CRON_SILENT_TOKEN, CronScheduler, CronStore } from "../src/cron/index.js";
 import { ConversationDatabase } from "../src/db.js";
 import { handleUpdate } from "../src/router/updates.js";
 import { StateStore } from "../src/state.js";
@@ -489,6 +489,123 @@ test("inline cron:run callback shows immediate toast, typing, running notice, an
     const refreshedEdit = harness.telegram.editedTexts().at(-1) || "";
     assert.ok(!refreshedEdit.includes("⏳ <i>Running"));
     assert.ok(refreshedEdit.includes(job.id));
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test("shutdownCronServices stops scheduler, aborts cron:* jobs, clears pending confirmations, and leaves manual jobs intact", async () => {
+  const harness = createHarness({ ALLOW_CRON: "1" });
+  try {
+    const ctx = asAppContext(harness);
+    await harness.cron!.start();
+
+    let cronAborted = false;
+    let manualAborted = false;
+    let cronDropped = false;
+
+    const cronController = new AbortController();
+    cronController.signal.addEventListener("abort", () => { cronAborted = true; }, { once: true });
+    const manualController = new AbortController();
+    manualController.signal.addEventListener("abort", () => { manualAborted = true; }, { once: true });
+
+    harness.controllers.set("cron:job-1", cronController);
+    harness.controllers.set("prompt:777", manualController);
+
+    assert.equal(
+      harness.queue.enqueue({
+        chatId: 777,
+        kind: "cron",
+        priority: "low",
+        queueKey: "cron:job-active",
+        cronJobId: "job-active",
+      }).accepted,
+      true
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(
+      harness.queue.enqueue({
+        chatId: 777,
+        kind: "cron",
+        priority: "low",
+        queueKey: "cron:job-queued",
+        cronJobId: "job-queued",
+        onDrop: () => { cronDropped = true; },
+      }).accepted,
+      true
+    );
+
+    await handleUpdate(ctx, textUpdate(777, "/cron add --accept-edits every 1h | Apply lint fixes"));
+    assert.equal(harness.pendingCronConfirmations.has("777"), true);
+
+    shutdownCronServices(ctx);
+
+    assert.equal(cronAborted, true);
+    assert.equal(manualAborted, false);
+    assert.equal(cronDropped, true);
+    assert.equal(harness.pendingCronConfirmations.size, 0);
+
+    await handleUpdate(ctx, textUpdate(777, "/agy-confirm"));
+    assert.equal(harness.cron?.listJobs().length, 0);
+    const replyText = harness.telegram.sentTexts().at(-1) || "";
+    assert.ok(replyText.includes("scheduled task confirmation"));
+    assert.ok(replyText.includes("restart"));
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test("CronScheduler marks an interrupted in-flight once job as completed on restart without re-triggering", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-cron-restart-"));
+  try {
+    const storeFile = path.join(dir, "cron.json");
+    const store1 = new CronStore(storeFile, { minIntervalMs: 1000 });
+    const scheduler1 = new CronScheduler({
+      store: store1,
+      onTrigger: async () => ({ outcome: "success" }),
+    });
+    const job = await scheduler1.addJob({
+      chatId: 777,
+      userId: 111,
+      prompt: "One-shot interrupted by SIGTERM",
+      schedule: "in 10s",
+    });
+
+    // Simulate triggerJob clearing nextRunAt right before SIGTERM interrupts execution.
+    await store1.update(job.id, { nextRunAt: null });
+
+    let triggeredAfterRestart = 0;
+    const store2 = new CronStore(storeFile, { minIntervalMs: 1000 });
+    const scheduler2 = new CronScheduler({
+      store: store2,
+      onTrigger: async () => {
+        triggeredAfterRestart += 1;
+        return { outcome: "success" };
+      },
+    });
+    await scheduler2.start();
+    try {
+      const recovered = scheduler2.getJob(job.id);
+      assert.equal(recovered?.status, "completed");
+      assert.equal(recovered?.nextRunAt, null);
+      assert.equal(triggeredAfterRestart, 0);
+    } finally {
+      scheduler2.stop();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("/cron help includes prompt-injection and MCP side-effect heads-up for plan mode", async () => {
+  const harness = createHarness({ ALLOW_CRON: "1" });
+  try {
+    const ctx = asAppContext(harness);
+    await handleUpdate(ctx, textUpdate(777, "/cron help"));
+    const helpText = harness.telegram.sentTexts().at(-1) || "";
+    assert.ok(helpText.includes("prompt-injection"));
+    assert.ok(helpText.includes("MCP"));
   } finally {
     harness.cleanup();
   }
