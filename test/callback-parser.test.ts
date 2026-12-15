@@ -22,6 +22,7 @@ test("callback parser decodes every wire format the keyboards emit", () => {
   assert.deepEqual(parseCallbackAction("action:context"), { kind: "context" });
   assert.deepEqual(parseCallbackAction("action:compact"), { kind: "compact" });
   assert.deepEqual(parseCallbackAction("action:compact:usage"), { kind: "compact-usage" });
+  assert.deepEqual(parseCallbackAction("action:compact:context"), { kind: "compact-context" });
   assert.deepEqual(parseCallbackAction("action:fork"), { kind: "fork" });
   assert.deepEqual(parseCallbackAction("action:rewind"), { kind: "rewind" });
   assert.deepEqual(parseCallbackAction("action:setdefault"), { kind: "setdefault" });
@@ -75,6 +76,7 @@ test("callback parser/serializer round-trips without loss", () => {
     "action:context",
     "action:compact",
     "action:compact:usage",
+    "action:compact:context",
     "action:fork",
     "action:rewind",
     "action:setdefault",

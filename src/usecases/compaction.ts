@@ -392,18 +392,24 @@ export async function runCompactionJob(
       "➜ Fresh session initialized with full model attention.",
     ].filter(Boolean).join("\n");
 
+    let delivered = false;
     if (progressMessage) {
-      await context.telegram.editMessageText(
-        job.chatId,
-        progressMessage.message_id,
-        header,
-        undefined,
-        "HTML"
-      ).catch(() => undefined);
+      try {
+        await context.telegram.editMessageText(
+          job.chatId,
+          progressMessage.message_id,
+          header,
+          undefined,
+          "HTML"
+        );
+        delivered = true;
+      } catch {
+        // Fall back to sending a new message if the progress message can no longer be edited.
+      }
     }
     // Avoid sending ackText separately to keep the chat history clean and prevent visual clutter.
     // The progress message is edited in place with the summary header (active goal and token reduction).
-    if (!progressMessage) {
+    if (!delivered) {
       await replyWithHtml(
         context,
         job.chatId,

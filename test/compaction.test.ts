@@ -29,7 +29,7 @@ test("contextActionsKeyboard generates compact, refresh, fork, and rewind action
   assert.equal(keyboard.inline_keyboard.length, 2);
   assert.equal(keyboard.inline_keyboard[0].length, 2);
   assert.equal(keyboard.inline_keyboard[0][0].text, "🗜️ Compact Context");
-  assert.equal(keyboard.inline_keyboard[0][0].callback_data, "action:compact");
+  assert.equal(keyboard.inline_keyboard[0][0].callback_data, "action:compact:context");
   assert.equal(keyboard.inline_keyboard[0][1].text, "🔄 Refresh");
   assert.equal(keyboard.inline_keyboard[0][1].callback_data, "action:context");
   assert.equal(keyboard.inline_keyboard[1].length, 2);

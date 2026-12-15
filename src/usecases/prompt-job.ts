@@ -143,8 +143,8 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
 
   if (job.kind === "compact") {
     const compacted = await runCompactionJob(context, job, controller, isCancelled);
-    if (compacted && job.followUp === "usage" && !isCancelled() && !controller.signal.aborted) {
-      await runPtyReportJob(context, { ...job, kind: "usage" }, controller, isCancelled);
+    if (compacted && (job.followUp === "usage" || job.followUp === "context") && !isCancelled() && !controller.signal.aborted) {
+      await runPtyReportJob(context, { ...job, kind: job.followUp }, controller, isCancelled);
     }
     context.controllers.delete(controllerKey("prompt", job.chatId));
     return;
