@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   extractQuota,
+  formatThreadContextSection,
   renderQuota,
   parseUsageQuota,
   sectionHasLimits,
@@ -211,4 +212,47 @@ test("context metrics: tolerant of commas and k/M units; never throws", () => {
     percentage: 14,
   });
   assert.deepEqual(parseContextMetrics("no tokens here"), {});
+});
+
+test("formatThreadContextSection renders active context consumption and fallback states", () => {
+  assert.equal(
+    formatThreadContextSection(null, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: No active conversation"
+  );
+  assert.equal(
+    formatThreadContextSection({ conversationId: "conv-1" }, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: Not yet measured"
+  );
+  assert.equal(
+    formatThreadContextSection(
+      { conversationId: "conv-1", contextTokens: "42,500", contextPercentage: 4 },
+      "gemini-2.5-pro"
+    ),
+    "<b>Thread Context</b>\n• Active: 🟢 42.5k / 1M (4%)"
+  );
+  assert.equal(
+    formatThreadContextSection(
+      { conversationId: "conv-1", contextTokens: "150k", contextPercentage: 75 },
+      "claude-sonnet-4"
+    ),
+    "<b>Thread Context</b>\n• Active: 🔴 150k / 200k (75%)"
+  );
+  assert.equal(
+    formatThreadContextSection(
+      {
+        conversationId: "conv-1",
+        lastRun: {
+          model: "gemini-2.5-pro",
+          usage: { input_tokens: 10_000, cache_read_tokens: 490_000 },
+          durationMs: 1000,
+          numTurns: 1,
+          toolCalls: 0,
+          status: "completed",
+          completedAt: "2026-12-15T08:00:00Z",
+        },
+      },
+      "gemini-2.5-pro"
+    ),
+    "<b>Thread Context</b>\n• Active: 🟡 500k / 1M (50%)"
+  );
 });

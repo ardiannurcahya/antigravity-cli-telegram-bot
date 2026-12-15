@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { formatTokenCount } from "../src/domain/usage-math.js";
-import { contextButtonLabel, contextActionsKeyboard, mainInlineKeyboard } from "../src/ui/inline-keyboards.js";
+import { contextButtonLabel, contextActionsKeyboard, mainInlineKeyboard, usageActionsKeyboard } from "../src/ui/inline-keyboards.js";
 import { createHarness } from "./helpers/fixtures.js";
 import { runCompactionJob } from "../src/usecases/compaction.js";
 import type { AgyResult } from "../src/types.js";
@@ -37,6 +37,21 @@ test("contextActionsKeyboard generates compact, refresh, fork, and rewind action
   assert.equal(keyboard.inline_keyboard[1][0].callback_data, "action:fork");
   assert.equal(keyboard.inline_keyboard[1][1].text, "⏪ Rewind 1 Turn");
   assert.equal(keyboard.inline_keyboard[1][1].callback_data, "action:rewind");
+});
+
+test("usageActionsKeyboard shows compact and refresh buttons when a conversation is active", () => {
+  const withConv = usageActionsKeyboard(true);
+  assert.equal(withConv.inline_keyboard.length, 1);
+  assert.deepEqual(withConv.inline_keyboard[0], [
+    { text: "🗜️ Compact Context", callback_data: "action:compact:usage" },
+    { text: "🔄 Refresh", callback_data: "action:usage" },
+  ]);
+
+  const withoutConv = usageActionsKeyboard(false);
+  assert.equal(withoutConv.inline_keyboard.length, 1);
+  assert.deepEqual(withoutConv.inline_keyboard[0], [
+    { text: "🔄 Refresh", callback_data: "action:usage" },
+  ]);
 });
 
 test("mainInlineKeyboard in dev profile adapts label to session context telemetry", async () => {

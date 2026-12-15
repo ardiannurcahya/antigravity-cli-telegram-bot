@@ -6,7 +6,10 @@
  * separate lets us regression-test parsing against captured fixtures without
  * asserting on presentation, and vice versa.
  */
-import { cleanAnsi, parseDurationToMinutes, stripProgressBar } from "./report-text.js";
+import { cleanAnsi, parseDurationToMinutes, parseTokenValue, stripProgressBar } from "./report-text.js";
+import { formatTokenCount } from "./usage-math.js";
+import { getModelMaxContext } from "../models.js";
+import type { SessionState } from "../types.js";
 
 /** A single quota limit (weekly or five-hour) within a model section. */
 export interface QuotaLimit {
@@ -265,4 +268,52 @@ export function renderQuota(report: QuotaReport): string {
 /** Back-compat one-shot: raw PTY output to rendered HTML. */
 export function parseUsageQuota(rawOutput: string, cleaned?: string): string {
   return renderQuota(extractQuota(rawOutput, cleaned));
+}
+
+function contextHealthEmoji(pct: number | undefined): string {
+  if (pct === undefined || Number.isNaN(pct)) return "";
+  if (pct > 70) return "🔴";
+  if (pct >= 40) return "🟡";
+  return "🟢";
+}
+
+/** Format the active thread's context consumption block for the Models & Quota screen. */
+export function formatThreadContextSection(
+  session: SessionState | null | undefined,
+  modelId?: string | null
+): string {
+  const header = "<b>Thread Context</b>";
+  if (!session?.conversationId && !session?.contextTokens) {
+    return `${header}\n• Active: No active conversation`;
+  }
+
+  const maxTokens = getModelMaxContext(modelId ?? null);
+  const maxLabel = formatTokenCount(maxTokens) || `${maxTokens.toLocaleString("en-US")}`;
+
+  if (session.contextTokens) {
+    const parsedTokens = parseTokenValue(session.contextTokens);
+    const pct = typeof session.contextPercentage === "number" && !Number.isNaN(session.contextPercentage)
+      ? Math.min(100, Math.max(0, Math.round(session.contextPercentage)))
+      : (parsedTokens != null && maxTokens > 0
+        ? Math.min(100, Math.round((parsedTokens / maxTokens) * 100))
+        : undefined);
+    const emoji = contextHealthEmoji(pct);
+    const tokenDisplay = parsedTokens != null
+      ? (formatTokenCount(parsedTokens) || session.contextTokens)
+      : session.contextTokens;
+    const pctSuffix = pct !== undefined ? ` (${pct}%)` : "";
+    return `${header}\n• Active: ${emoji ? `${emoji} ` : ""}${tokenDisplay} / ${maxLabel}${pctSuffix}`;
+  }
+
+  const lastUsage = session.lastRun?.usage;
+  const fallbackTokens = (lastUsage?.input_tokens || 0) + (lastUsage?.cache_read_tokens || 0);
+  if (fallbackTokens > 0) {
+    const pct = maxTokens > 0 ? Math.min(100, Math.round((fallbackTokens / maxTokens) * 100)) : undefined;
+    const emoji = contextHealthEmoji(pct);
+    const tokenDisplay = formatTokenCount(fallbackTokens) || fallbackTokens.toLocaleString("en-US");
+    const pctSuffix = pct !== undefined ? ` (${pct}%)` : "";
+    return `${header}\n• Active: ${emoji ? `${emoji} ` : ""}${tokenDisplay} / ${maxLabel}${pctSuffix}`;
+  }
+
+  return `${header}\n• Active: Not yet measured`;
 }

@@ -121,7 +121,7 @@ export async function runCompactionJob(
   job: QueueJob,
   controller: AbortController,
   isCancelled: () => boolean
-): Promise<void> {
+): Promise<boolean> {
   const session = context.state.session(job.chatId);
   if (!session?.conversationId) {
     await reply(
@@ -130,7 +130,7 @@ export async function runCompactionJob(
       "No active AGY conversation to compact. Start or resume a conversation first.",
       createMainKeyboard(settingsFor(context, job.chatId))
     );
-    return;
+    return false;
   }
 
   const originalSession = {
@@ -192,7 +192,7 @@ export async function runCompactionJob(
       reporter?.stop();
       if (isCancelled() || controller.signal.aborted) {
         if (progressMessage) await context.telegram.deleteMessage(job.chatId, progressMessage.message_id).catch(() => undefined);
-        return;
+        return false;
       }
       // Fail-safe abort: preserve existing session intact
       const errorMsg = (error as Error).message;
@@ -212,13 +212,13 @@ export async function runCompactionJob(
           createMainKeyboard(settings)
         );
       }
-      return;
+      return false;
     }
 
     if (isCancelled() || controller.signal.aborted) {
       reporter?.stop();
       if (progressMessage) await context.telegram.deleteMessage(job.chatId, progressMessage.message_id).catch(() => undefined);
-      return;
+      return false;
     }
 
     const snapshotText = snapshotResult.text?.trim();
@@ -233,7 +233,7 @@ export async function runCompactionJob(
           "HTML"
         ).catch(() => undefined);
       }
-      return;
+      return false;
     }
 
     const beforeTokens = session.contextTokens
@@ -303,7 +303,7 @@ export async function runCompactionJob(
           `📋 **Handover snapshot note:**\n\n${snapshotText}`
         ).catch(() => undefined);
       }
-      return;
+      return false;
     }
 
     reporter?.stop();
@@ -312,7 +312,7 @@ export async function runCompactionJob(
       // Restore original session when cancelled
       await context.state.setSession(job.chatId, originalSession);
       if (progressMessage) await context.telegram.deleteMessage(job.chatId, progressMessage.message_id).catch(() => undefined);
-      return;
+      return false;
     }
 
     const newConvId = rehydrationResult.conversationId;
@@ -328,7 +328,7 @@ export async function runCompactionJob(
           "HTML"
         ).catch(() => undefined);
       }
-      return;
+      return false;
     }
 
     const summary = extractCompactionSummary(snapshotText);
@@ -411,6 +411,7 @@ export async function runCompactionJob(
         createMainKeyboard(settingsFor(context, job.chatId))
       ).catch(() => undefined);
     }
+    return true;
   } catch (error) {
     await context.state.setSession(job.chatId, originalSession);
     const errorMsg = (error as Error).message;
@@ -423,6 +424,7 @@ export async function runCompactionJob(
         "HTML"
       ).catch(() => undefined);
     }
+    return false;
   } finally {
     reporter?.stop();
   }

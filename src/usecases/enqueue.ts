@@ -66,6 +66,7 @@ export function enqueueJob(context: AppContext, chatId: ChatId, job: Partial<Que
   const result = context.queue.enqueue({
     chatId,
     kind: job.kind || "prompt",
+    followUp: job.followUp,
     prompt: effectivePrompt,
     imagePath: job.imagePath,
     imagePaths: job.imagePaths,

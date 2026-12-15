@@ -25,6 +25,17 @@ export function contextActionsKeyboard(): InlineKeyboardMarkup {
   };
 }
 
+export function usageActionsKeyboard(hasConversation = true): InlineKeyboardMarkup {
+  const row: InlineButton[] = [];
+  if (hasConversation) {
+    row.push(button("🗜️ Compact Context", "action:compact:usage"));
+  }
+  row.push(button("🔄 Refresh", "action:usage"));
+  return {
+    inline_keyboard: [row],
+  };
+}
+
 export function contextButtonLabel(session?: SessionState | null): string {
   if (session?.contextTokens) {
     const pct = session.contextPercentage !== undefined ? ` (${session.contextPercentage}%)` : "";
