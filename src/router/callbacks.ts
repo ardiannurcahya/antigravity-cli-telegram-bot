@@ -107,6 +107,18 @@ export async function handleCallback(context: AppContext, callback: TelegramCall
     case "set":
       await applySettingChange(context, chatId, messageId, action.key, action.value);
       return;
+    case "dismiss":
+      await context.telegram.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => undefined);
+      return;
+    case "prompt": {
+      const msgText = (callback.message.text || callback.message.caption || "").trim();
+      const prompt = msgText
+        ? `[Replied message / context]:\n"${msgText}"\n\n${action.text}`
+        : action.text;
+      void context.telegram.sendChatAction(chatId, "typing").catch(() => undefined);
+      enqueueJob(context, chatId, { kind: "prompt", prompt, wasVoiceInput: false });
+      return;
+    }
   }
 }
 

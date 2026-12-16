@@ -29,10 +29,12 @@ test("callback parser decodes every wire format the keyboards emit", () => {
   assert.deepEqual(parseCallbackAction("set:sandbox:off"), { kind: "set", key: "sandbox", value: "off" });
   assert.deepEqual(parseCallbackAction("menu:profile"), { kind: "menu", menu: "profile", page: 0 });
   assert.deepEqual(parseCallbackAction("set:profile:dev"), { kind: "set", key: "profile", value: "dev" });
+  assert.deepEqual(parseCallbackAction("action:dismiss"), { kind: "dismiss" });
+  assert.deepEqual(parseCallbackAction("prompt:Details prüfen"), { kind: "prompt", text: "Details prüfen" });
 });
 
 test("callback parser rejects unknown payloads like the legacy fall-through", () => {
-  for (const unknown of ["", "action", "menu", "random:string", "actions:new"]) {
+  for (const unknown of ["", "action", "menu", "random:string", "actions:new", "prompt:", "prompt:   "]) {
     assert.equal(parseCallbackAction(unknown), null, `"${unknown}" must not parse`);
   }
   // "set:" with an empty key reaches the set-handler but mutates nothing,
@@ -61,6 +63,8 @@ test("callback parser/serializer round-trips without loss", () => {
     "cli:update",
     "toggle:continue",
     "set:model:x-low",
+    "action:dismiss",
+    "prompt:Logs und Status prüfen",
   ];
   for (const wire of samples) {
     const action = parseCallbackAction(wire);
