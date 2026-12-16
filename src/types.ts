@@ -186,6 +186,7 @@ export interface CronConfig {
   enabled: boolean;
   storeFile: string;
   timezone?: string;
+  model?: string;
   minIntervalMs: number;
   maxJobsPerChat: number;
   maxJobsGlobal: number;

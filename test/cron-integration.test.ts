@@ -610,3 +610,87 @@ test("/cron help includes prompt-injection and MCP side-effect heads-up for plan
     harness.cleanup();
   }
 });
+
+test("triggerCronJob uses CRON_MODEL override without mutating chat session model and falls back when unset", async () => {
+  const overrideHarness = createRealQueueHarness({
+    AGY_MODEL: "gemini-4-hydrogen-medium",
+    CRON_MODEL: "gemini-3.8-flash-low",
+  });
+  try {
+    const ctx = asAppContext(overrideHarness);
+    await overrideHarness.state.setSession(777, {
+      settings: { model: "gemini-4-hydrogen-medium" },
+    });
+    const job = await overrideHarness.cron!.addJob({
+      chatId: 777,
+      userId: 111,
+      prompt: "Check inbox",
+      schedule: "every 1h",
+    });
+
+    let capturedModel: string | null | undefined;
+    const res = await triggerCronJob(ctx, job, {
+      runAgyFn: async (_cfg, _prompt, _convId, opts) => {
+        capturedModel = opts?.model;
+        return {
+          text: "[CRON_SILENT]",
+          parsed: null,
+          events: [],
+          conversationId: null,
+          model: "gemini-3.8-flash-low",
+          usage: null,
+          durationMs: 25,
+          numTurns: 1,
+          toolCalls: 0,
+          status: "SUCCESS",
+        } satisfies AgyResult;
+      },
+    });
+
+    assert.equal(res.outcome, "silent");
+    assert.equal(capturedModel, "gemini-3.8-flash-low");
+    assert.equal(overrideHarness.state.session(777)?.settings?.model, "gemini-4-hydrogen-medium");
+  } finally {
+    overrideHarness.cleanup();
+  }
+
+  const fallbackHarness = createRealQueueHarness({
+    AGY_MODEL: "gemini-4-hydrogen-medium",
+  });
+  try {
+    const ctx = asAppContext(fallbackHarness);
+    await fallbackHarness.state.setSession(777, {
+      settings: { model: "gemini-4-hydrogen-medium" },
+    });
+    const job = await fallbackHarness.cron!.addJob({
+      chatId: 777,
+      userId: 111,
+      prompt: "Check inbox",
+      schedule: "every 1h",
+    });
+
+    let capturedModel: string | null | undefined;
+    const res = await triggerCronJob(ctx, job, {
+      runAgyFn: async (_cfg, _prompt, _convId, opts) => {
+        capturedModel = opts?.model;
+        return {
+          text: "[CRON_SILENT]",
+          parsed: null,
+          events: [],
+          conversationId: null,
+          model: "gemini-4-hydrogen-medium",
+          usage: null,
+          durationMs: 25,
+          numTurns: 1,
+          toolCalls: 0,
+          status: "SUCCESS",
+        } satisfies AgyResult;
+      },
+    });
+
+    assert.equal(res.outcome, "silent");
+    assert.equal(capturedModel, "gemini-4-hydrogen-medium");
+  } finally {
+    fallbackHarness.cleanup();
+  }
+});

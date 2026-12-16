@@ -207,8 +207,10 @@ async function executeCronRun(
       mode: job.mode,
       timezone: context.config.cron?.timezone,
     });
+    const cronModel = context.config.cron?.model;
     const result = await runAgyFn(effectiveAgyConfig, prompt, null, {
       ...settings,
+      model: cronModel || settings.model,
       mode: job.mode,
       sandbox: settings.sandbox || (context.config.agy.sandbox && !context.config.agy.allowSandboxDisable),
       continueSession: false,

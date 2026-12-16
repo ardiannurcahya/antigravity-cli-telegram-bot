@@ -44,6 +44,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (cronTimezone && !isValidTimeZone(cronTimezone)) {
     throw new Error(`CRON_TIMEZONE is not a valid IANA timezone: ${cronTimezone}`);
   }
+  const cronModel = (env.CRON_MODEL || "").trim() || undefined;
+  if (cronModel && allowedModelsExplicit && !allowedModels.includes(cronModel)) {
+    throw new Error(`CRON_MODEL is not in AGY_ALLOWED_MODELS: ${cronModel}`);
+  }
   const cronStoreFileRaw = (env.CRON_STORE_FILE || "").trim();
   const cronStoreFile = cronStoreFileRaw
     ? resolvePath(cronStoreFileRaw)
@@ -96,6 +100,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       enabled: booleanFrom(env, "ALLOW_CRON", false),
       storeFile: cronStoreFile,
       timezone: cronTimezone,
+      model: cronModel,
       minIntervalMs: positiveIntegerFrom(env, "CRON_MIN_INTERVAL_MS", DEFAULT_MIN_INTERVAL_MS),
       maxJobsPerChat: positiveIntegerFrom(env, "CRON_MAX_JOBS_PER_CHAT", DEFAULT_MAX_JOBS_PER_CHAT),
       maxJobsGlobal: positiveIntegerFrom(env, "CRON_MAX_JOBS_GLOBAL", DEFAULT_MAX_JOBS_GLOBAL),
