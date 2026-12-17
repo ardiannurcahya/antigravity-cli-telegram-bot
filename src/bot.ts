@@ -1,14 +1,16 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { JobQueue } from "./queue.js";
+import { CronScheduler, CronStore } from "./cron/index.js";
 import { createMainKeyboard } from "./keyboards.js";
 import { escapeHtml } from "./telegram.js";
-import type { AppContext, BaseServices } from "./context.js";
+import type { AppContext, BaseServices, PendingCronConfirmation } from "./context.js";
 import { controllerKey } from "./context.js";
 import { settingsFor } from "./domain/settings.js";
 import { refreshModels } from "./usecases/model-selection.js";
 import { enqueueJob } from "./usecases/enqueue.js";
 import { runPromptJob } from "./usecases/prompt-job.js";
+import { triggerCronJob } from "./usecases/cron-runner.js";
 import { defaultSubagentPoller } from "./usecases/subagent-poller.js";
 import { restartNoticePath } from "./usecases/self-update.js";
 import { handleUpdate } from "./router/updates.js";
@@ -20,9 +22,16 @@ import type { TelegramUpdate } from "./types.js";
  * case and the cancellation hook that aborts in-flight AGY processes.
  */
 export function createAppServices(base: BaseServices): AppContext {
-  const services = { ...base, controllers: new Map<string, AbortController>(), pendingDangerousCommands: new Map<string, string[]>() } as AppContext;
+  const services = {
+    ...base,
+    controllers: new Map<string, AbortController>(),
+    pendingDangerousCommands: new Map<string, string[]>(),
+    pendingCronConfirmations: new Map<string, PendingCronConfirmation>(),
+  } as AppContext;
   const queue = new JobQueue(base.config.queue.maxSize, (job, isCancelled) => runPromptJob(services, job, isCancelled), {
     maxConcurrent: 4,
+    maxCronConcurrent: base.config.cron?.maxConcurrent ?? 1,
+    maxCronQueued: base.config.cron?.maxQueueSize ?? 2,
     onCancel: (chatId) => {
       services.controllers.get(controllerKey("prompt", chatId))?.abort();
       services.controllers.get(controllerKey("custom", chatId))?.abort();
@@ -31,7 +40,39 @@ export function createAppServices(base: BaseServices): AppContext {
     },
   });
   services.queue = queue;
+  if (base.config.cron?.enabled) {
+    const cronStore = new CronStore(base.config.cron.storeFile, {
+      minIntervalMs: base.config.cron.minIntervalMs,
+      maxJobsPerChat: base.config.cron.maxJobsPerChat,
+      maxJobsGlobal: base.config.cron.maxJobsGlobal,
+    });
+    services.cron = new CronScheduler({
+      store: cronStore,
+      timezone: base.config.cron.timezone,
+      onTrigger: (job) => triggerCronJob(services, job),
+      onError: (err, job) => {
+        console.error(`[cron] Scheduler error${job ? ` (job ${job.id})` : ""}:`, err);
+      },
+    });
+  }
   return services;
+}
+
+/**
+ * Stops the cron scheduler, drops queued `cron:*` jobs, aborts in-flight
+ * `cron:*` controllers, and clears in-memory pending confirmations on shutdown.
+ */
+export function shutdownCronServices(
+  context: Pick<AppContext, "cron" | "queue" | "controllers" | "pendingCronConfirmations">
+): void {
+  context.cron?.stop();
+  context.queue?.cancelByPrefix("cron:");
+  for (const [key, controller] of context.controllers) {
+    if (key.startsWith("cron:")) {
+      controller.abort();
+    }
+  }
+  context.pendingCronConfirmations?.clear();
 }
 
 const BOT_COMMANDS: Array<{ command: string; description: string }> = [
@@ -189,13 +230,23 @@ export function createBot(context: AppContext): { start(): Promise<void>; handle
     console.log(`agy-telegram started; workspace=${context.config.agy.workspace}; privateOnly=${context.config.telegram.privateOnly}`);
     await cleanupStaleTempFiles(context.config.tempDir).catch((err) => console.error(`cleanupStaleTempFiles failed: ${(err as Error).message}`));
     await refreshModels(context).catch((error) => console.error(`refreshModels failed: ${(error as Error).message}`));
-    await context.telegram.setMyCommands(BOT_COMMANDS).catch((error: unknown) => console.error(`setMyCommands failed: ${(error as Error).message}`));
+    const commands = context.config.cron?.enabled
+      ? [...BOT_COMMANDS, { command: "cron", description: "Manage scheduled tasks (/cron)" }]
+      : BOT_COMMANDS;
+    await context.telegram.setMyCommands(commands).catch((error: unknown) => console.error(`setMyCommands failed: ${(error as Error).message}`));
 
     // 1. Process pending restart / update notices
     await announcePendingRestartNotice(context);
 
     // 2. Check for interrupted in-flight jobs
     await resumeInterruptedJobs(context);
+
+    // 3. Start built-in cron scheduler when explicitly enabled (ALLOW_CRON=1)
+    if (context.config.cron?.enabled && context.cron) {
+      await context.cron.start().catch((error: unknown) => {
+        console.error(`cron.start failed: ${(error as Error).message}`);
+      });
+    }
 
     while (true) {
       try {

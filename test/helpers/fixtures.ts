@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AppContext } from "../../src/context.js";
+import type { AppContext, PendingCronConfirmation } from "../../src/context.js";
 import { loadConfig } from "../../src/config.js";
+import { CronScheduler, CronStore } from "../../src/cron/index.js";
 import { ConversationDatabase } from "../../src/db.js";
 import { JobQueue, type QueueJob } from "../../src/queue.js";
 import { StateStore } from "../../src/state.js";
@@ -17,6 +18,8 @@ export interface TestServices {
   queue: JobQueue;
   controllers: Map<string, AbortController>;
   pendingDangerousCommands: Map<string, string[]>;
+  pendingCronConfirmations: Map<string, PendingCronConfirmation>;
+  cron?: CronScheduler;
 }
 
 const BASE_ENV: Record<string, string> = {
@@ -68,6 +71,7 @@ export function createHarness(env: Record<string, string> = {}): Harness {
   const telegram = new FakeTelegramClient();
   const controllers = new Map<string, AbortController>();
   const pendingDangerousCommands = new Map<string, string[]>();
+  const pendingCronConfirmations = new Map<string, PendingCronConfirmation>();
   const capturedJobs: Harness["capturedJobs"] = [];
 
   let currentWorker: (job: QueueJob, isCancelled: () => boolean) => Promise<void> = (job, isCancelled) =>
@@ -88,7 +92,7 @@ export function createHarness(env: Record<string, string> = {}): Harness {
 
   const queue = new JobQueue(config.queue.maxSize, (job, isCancelled) => currentWorker(job, isCancelled));
 
-  return {
+  const harness: Harness = {
     config,
     state,
     convDb,
@@ -96,14 +100,31 @@ export function createHarness(env: Record<string, string> = {}): Harness {
     queue,
     controllers,
     pendingDangerousCommands,
+    pendingCronConfirmations,
     capturedJobs,
     setWorker(worker) {
       currentWorker = worker;
     },
     cleanup() {
+      harness.cron?.stop();
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
+
+  if (config.cron?.enabled) {
+    const store = new CronStore(config.cron.storeFile, {
+      minIntervalMs: config.cron.minIntervalMs,
+      maxJobsPerChat: config.cron.maxJobsPerChat,
+      maxJobsGlobal: config.cron.maxJobsGlobal,
+    });
+    harness.cron = new CronScheduler({
+      store,
+      timezone: config.cron.timezone,
+      onTrigger: async () => ({ outcome: "success" }),
+    });
+  }
+
+  return harness;
 }
 
 /** The fake client structurally matches TelegramClient; cast for AppContext wiring. */

@@ -115,7 +115,11 @@ function buildArgsInternal(
   if (effective.disableSlashCommands) args.push("--disable-slash-commands");
   if (effective.jsonSchema) args.push("--json-schema", effective.jsonSchema);
   if (effective.logFile) args.push("--log-file", effective.logFile);
-  if (effective.dangerouslySkipPermissions || config.allowDangerouslySkipPermissions) args.push("--dangerously-skip-permissions");
+  const skipPermissions =
+    overrides.dangerouslySkipPermissions !== undefined
+      ? overrides.dangerouslySkipPermissions
+      : config.allowDangerouslySkipPermissions;
+  if (skipPermissions) args.push("--dangerously-skip-permissions");
   if (effective.sandbox) args.push("--sandbox");
   if (conversationId) {
     args.push("--conversation", conversationId);

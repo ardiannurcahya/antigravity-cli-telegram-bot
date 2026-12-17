@@ -109,6 +109,12 @@ test("enables full-control permissions from explicit config", () => {
   assert.ok(buildArgs(fullControl, "hello", null).includes("--dangerously-skip-permissions"));
 });
 
+test("explicit dangerouslySkipPermissions=false overrides global allowDangerouslySkipPermissions", () => {
+  const fullControl = { ...config, allowDangerouslySkipPermissions: true };
+  const args = buildArgs(fullControl, "hello", null, { dangerouslySkipPermissions: false });
+  assert.ok(!args.includes("--dangerously-skip-permissions"));
+});
+
 test("attaches image file reference and directory in buildArgs", () => {
   const args = buildArgs(config, "Describe this photo", null, { imagePath: "/tmp/uploads/photo_123.jpg" });
   assert.ok(args[1].includes("Describe this photo"));

@@ -1,6 +1,13 @@
 import os from "node:os";
 import path from "node:path";
 import { resolveEffectiveDbPath } from "./db.js";
+import {
+  DEFAULT_JOB_TIMEOUT_MS,
+  DEFAULT_MAX_JOBS_GLOBAL,
+  DEFAULT_MAX_JOBS_PER_CHAT,
+  DEFAULT_MIN_INTERVAL_MS,
+} from "./cron/types.js";
+import { isValidTimeZone } from "./cron/schedule.js";
 import { DEFAULT_MODELS } from "./models.js";
 import type { AppConfig } from "./types.js";
 
@@ -32,6 +39,19 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const projectsRootRaw = env.AGY_PROJECTS_ROOT?.trim();
   const projectsRoot = projectsRootRaw ? path.resolve(projectsRootRaw) : path.dirname(workspace);
   const dbPath = resolveEffectiveDbPath(env.AGY_DB_PATH);
+  const stateFile = (env.STATE_FILE || "/var/lib/agy-telegram/state.json").trim();
+  const cronTimezone = (env.CRON_TIMEZONE || "").trim() || undefined;
+  if (cronTimezone && !isValidTimeZone(cronTimezone)) {
+    throw new Error(`CRON_TIMEZONE is not a valid IANA timezone: ${cronTimezone}`);
+  }
+  const cronModel = (env.CRON_MODEL || "").trim() || undefined;
+  if (cronModel && allowedModelsExplicit && !allowedModels.includes(cronModel)) {
+    throw new Error(`CRON_MODEL is not in AGY_ALLOWED_MODELS: ${cronModel}`);
+  }
+  const cronStoreFileRaw = (env.CRON_STORE_FILE || "").trim();
+  const cronStoreFile = cronStoreFileRaw
+    ? resolvePath(cronStoreFileRaw)
+    : path.join(path.dirname(stateFile), "cron.json");
   return {
     telegram: {
       token, allowedUserIds, allowedChatIds: numericCsvFrom(env, "TELEGRAM_ALLOWED_CHAT_IDS"),
@@ -76,7 +96,19 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       timeoutMs: positiveIntegerFrom(env, "TTS_TIMEOUT_MS", 60_000),
     },
     queue: { maxSize: positiveIntegerFrom(env, "MAX_QUEUE_SIZE", 8) },
-    stateFile: (env.STATE_FILE || "/var/lib/agy-telegram/state.json").trim(),
+    cron: {
+      enabled: booleanFrom(env, "ALLOW_CRON", false),
+      storeFile: cronStoreFile,
+      timezone: cronTimezone,
+      model: cronModel,
+      minIntervalMs: positiveIntegerFrom(env, "CRON_MIN_INTERVAL_MS", DEFAULT_MIN_INTERVAL_MS),
+      maxJobsPerChat: positiveIntegerFrom(env, "CRON_MAX_JOBS_PER_CHAT", DEFAULT_MAX_JOBS_PER_CHAT),
+      maxJobsGlobal: positiveIntegerFrom(env, "CRON_MAX_JOBS_GLOBAL", DEFAULT_MAX_JOBS_GLOBAL),
+      jobTimeoutMs: positiveIntegerFrom(env, "CRON_JOB_TIMEOUT_MS", DEFAULT_JOB_TIMEOUT_MS),
+      maxConcurrent: positiveIntegerFrom(env, "CRON_MAX_CONCURRENT", 1),
+      maxQueueSize: positiveIntegerFrom(env, "CRON_MAX_QUEUE_SIZE", 2),
+    },
+    stateFile,
     tempDir: (env.TEMP_DIR || "/var/lib/agy-telegram/tmp").trim(), logLevel: (env.LOG_LEVEL || "info").trim(),
     envFile: (env.ENV_FILE || env.AGY_ENV_FILE || path.join(os.homedir() || process.env.HOME || "/var/lib/agybot", ".config/agy-telegram/.env")).trim(),
   };

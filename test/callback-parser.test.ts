@@ -13,6 +13,10 @@ test("callback parser decodes every wire format the keyboards emit", () => {
     kind: "resume-use",
     conversationId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
   });
+  assert.deepEqual(parseCallbackAction("resume:keep:f47ac10b-58cc-4372-a567-0e02b2c3d479"), {
+    kind: "resume-keep",
+    conversationId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+  });
   assert.deepEqual(parseCallbackAction("action:usage"), { kind: "usage" });
   assert.deepEqual(parseCallbackAction("action:credits"), { kind: "credits" });
   assert.deepEqual(parseCallbackAction("action:context"), { kind: "context" });
@@ -31,10 +35,15 @@ test("callback parser decodes every wire format the keyboards emit", () => {
   assert.deepEqual(parseCallbackAction("set:profile:dev"), { kind: "set", key: "profile", value: "dev" });
   assert.deepEqual(parseCallbackAction("action:dismiss"), { kind: "dismiss" });
   assert.deepEqual(parseCallbackAction("prompt:Details prüfen"), { kind: "prompt", text: "Details prüfen" });
+  assert.deepEqual(parseCallbackAction("cron:list:chat"), { kind: "cron-list", scope: "chat" });
+  assert.deepEqual(parseCallbackAction("cron:list:all"), { kind: "cron-list", scope: "all" });
+  assert.deepEqual(parseCallbackAction("cron:run:abc12345:chat"), { kind: "cron-run", jobId: "abc12345", scope: "chat" });
+  assert.deepEqual(parseCallbackAction("cron:toggle:abc12345:all"), { kind: "cron-toggle", jobId: "abc12345", scope: "all" });
+  assert.deepEqual(parseCallbackAction("cron:delete:abc12345:chat"), { kind: "cron-delete", jobId: "abc12345", scope: "chat" });
 });
 
 test("callback parser rejects unknown payloads like the legacy fall-through", () => {
-  for (const unknown of ["", "action", "menu", "random:string", "actions:new", "prompt:", "prompt:   "]) {
+  for (const unknown of ["", "action", "menu", "random:string", "actions:new", "prompt:", "prompt:   ", "cron:", "cron:list:other", "cron:run::chat", "cron:delete:id1:unknown"]) {
     assert.equal(parseCallbackAction(unknown), null, `"${unknown}" must not parse`);
   }
   // "set:" with an empty key reaches the set-handler but mutates nothing,
@@ -50,6 +59,7 @@ test("callback parser/serializer round-trips without loss", () => {
     "menu:models:4",
     "resume:page:1",
     "resume:use:f47ac10b-58cc-4372-a567-0e02b2c3d479",
+    "resume:keep:f47ac10b-58cc-4372-a567-0e02b2c3d479",
     "action:usage",
     "action:credits",
     "action:context",
@@ -65,6 +75,11 @@ test("callback parser/serializer round-trips without loss", () => {
     "set:model:x-low",
     "action:dismiss",
     "prompt:Logs und Status prüfen",
+    "cron:list:chat",
+    "cron:list:all",
+    "cron:run:abc12345:chat",
+    "cron:toggle:abc12345:all",
+    "cron:delete:abc12345:chat",
   ];
   for (const wire of samples) {
     const action = parseCallbackAction(wire);

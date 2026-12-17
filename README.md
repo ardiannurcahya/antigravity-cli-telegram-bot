@@ -647,6 +647,7 @@ an untrusted user. Keep all of the following controls enabled:
 - Run the service as a dedicated non-root Unix user.
 - Give AGY a dedicated, least-privilege workspace rather than `/root` or `/`.
 - Keep `AGY_MODE=plan` for unattended operation unless edits are explicitly intended.
+- Keep `ALLOW_CRON=0` unless scheduled tasks are needed. Scheduled tasks default to `--mode plan` without `--dangerously-skip-permissions` and gate `--accept-edits` behind `/agy-confirm`, yet even in `--mode plan`, unattended jobs reading external input (emails, PRs, web) still carry prompt-injection and MCP tool side-effect risks.
 - This release defaults to full-control mode: `AGY_SANDBOX=0`,
   `AGY_ALLOW_SANDBOX_DISABLE=1`, and
   `AGY_ALLOW_DANGEROUSLY_SKIP_PERMISSIONS=1`. Restrict

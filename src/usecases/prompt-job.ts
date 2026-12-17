@@ -123,6 +123,13 @@ async function runPtyReportJob(context: AppContext, job: QueueJob & { kind: PtyR
 }
 
 export async function runPromptJob(context: AppContext, job: QueueJob, isCancelled: () => boolean): Promise<void> {
+  if (job.kind === "cron") {
+    if (job.cronExecute) {
+      await job.cronExecute(isCancelled);
+    }
+    return;
+  }
+
   const controller = new AbortController();
   context.controllers.set(controllerKey("prompt", job.chatId), controller);
   let progressMessage: { message_id: number } | null = null;
