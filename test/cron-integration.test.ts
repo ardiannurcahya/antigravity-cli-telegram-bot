@@ -614,7 +614,7 @@ test("/cron help includes prompt-injection and MCP side-effect heads-up for plan
 test("triggerCronJob uses CRON_MODEL override without mutating chat session model and falls back when unset", async () => {
   const overrideHarness = createRealQueueHarness({
     AGY_MODEL: "gemini-4-hydrogen-medium",
-    CRON_MODEL: "gemini-3.8-flash-low",
+    CRON_MODEL: "gemini-4-hydrogen-low",
   });
   try {
     const ctx = asAppContext(overrideHarness);
@@ -637,7 +637,7 @@ test("triggerCronJob uses CRON_MODEL override without mutating chat session mode
           parsed: null,
           events: [],
           conversationId: null,
-          model: "gemini-3.8-flash-low",
+          model: "gemini-4-hydrogen-low",
           usage: null,
           durationMs: 25,
           numTurns: 1,
@@ -648,7 +648,7 @@ test("triggerCronJob uses CRON_MODEL override without mutating chat session mode
     });
 
     assert.equal(res.outcome, "silent");
-    assert.equal(capturedModel, "gemini-3.8-flash-low");
+    assert.equal(capturedModel, "gemini-4-hydrogen-low");
     assert.equal(overrideHarness.state.session(777)?.settings?.model, "gemini-4-hydrogen-medium");
   } finally {
     overrideHarness.cleanup();

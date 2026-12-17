@@ -123,7 +123,7 @@ test("loads cron config opt-in defaults, overrides, and rejects invalid timezone
     ALLOW_CRON: "1",
     STATE_FILE: "/tmp/custom/state.json",
     CRON_TIMEZONE: "Europe/Paris",
-    CRON_MODEL: "gemini-3.8-flash-low",
+    CRON_MODEL: "gemini-4-hydrogen-low",
     CRON_MIN_INTERVAL_MS: "600000",
     CRON_MAX_JOBS_PER_CHAT: "5",
     CRON_MAX_JOBS_GLOBAL: "20",
@@ -134,7 +134,7 @@ test("loads cron config opt-in defaults, overrides, and rejects invalid timezone
   assert.equal(enabled.cron?.enabled, true);
   assert.equal(enabled.cron?.storeFile, "/tmp/custom/cron.json");
   assert.equal(enabled.cron?.timezone, "Europe/Paris");
-  assert.equal(enabled.cron?.model, "gemini-3.8-flash-low");
+  assert.equal(enabled.cron?.model, "gemini-4-hydrogen-low");
   assert.equal(enabled.cron?.minIntervalMs, 600_000);
   assert.equal(enabled.cron?.maxJobsPerChat, 5);
   assert.equal(enabled.cron?.maxJobsGlobal, 20);
@@ -152,7 +152,7 @@ test("loads cron config opt-in defaults, overrides, and rejects invalid timezone
         ...base,
         ALLOW_CRON: "1",
         AGY_ALLOWED_MODELS: "gemini-4-hydrogen-medium",
-        CRON_MODEL: "gemini-3.8-flash-low",
+        CRON_MODEL: "gemini-4-hydrogen-low",
       }),
     /CRON_MODEL is not in AGY_ALLOWED_MODELS/
   );
