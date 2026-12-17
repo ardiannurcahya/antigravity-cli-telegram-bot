@@ -80,7 +80,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     },
     stt: {
       provider: sttProviderFrom(env),
-      agyModel: (env.STT_AGY_MODEL || "gemini-3.8-flash-low").trim(),
+      agyModel: (env.STT_AGY_MODEL || "gemini-4-hydrogen-low").trim(),
       whisperModel: (env.STT_WHISPER_MODEL || "base").trim(),
       whisperBin: (env.STT_WHISPER_BIN || "whisper").trim(),
       geminiApiKey: (env.GEMINI_API_KEY || env.STT_GEMINI_API_KEY || "").trim() || undefined,

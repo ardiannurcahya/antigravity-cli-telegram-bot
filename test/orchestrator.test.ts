@@ -139,9 +139,9 @@ test("orchestrator callbacks update planner/executor, downgrade unsupported xhig
     await handleCallback(ctx, callbackUpdate("set:orch:pe:xhigh"));
     assert.equal(settingsFor(ctx, 777).orchestratorPlanner, "gemini-4-neon-xhigh");
 
-    // Switch Planner to Argon (does not support xhigh -> auto-downgrade to high)
-    await handleCallback(ctx, callbackUpdate("set:orch:pf:gemini-4-argon"));
-    assert.equal(settingsFor(ctx, 777).orchestratorPlanner, "gemini-4-argon-high");
+    // Switch Planner to Carbon (does not support xhigh -> auto-downgrade to high)
+    await handleCallback(ctx, callbackUpdate("set:orch:pf:gemini-4-carbon"));
+    assert.equal(settingsFor(ctx, 777).orchestratorPlanner, "gemini-4-carbon-high");
 
     // Switch Executor to Claude Sonnet 5.5 and set effort to medium
     await handleCallback(ctx, callbackUpdate("set:orch:ef:claude-sonnet-5-5"));
@@ -152,7 +152,7 @@ test("orchestrator callbacks update planner/executor, downgrade unsupported xhig
 
     assert.equal(
       formatModelDisplay(settingsFor(ctx, 777)),
-      "Orchestrator (Argon High → Sonnet 5.5 Medium)"
+      "Orchestrator (Carbon High → Sonnet 5.5 Medium)"
     );
 
     // Every callback_data in orchestratorKeyboard must be <= 64 bytes (Telegram limit)
@@ -164,17 +164,17 @@ test("orchestrator callbacks update planner/executor, downgrade unsupported xhig
     // Persist defaults via action:setdefault and verify .env + loadConfig round-trip
     await handleCallback(ctx, callbackUpdate("action:setdefault"));
     const envRaw = await fs.readFile(ctx.config.envFile!, "utf8");
-    assert.match(envRaw, /^AGY_ORCHESTRATOR_PLANNER=gemini-4-argon-high$/m);
+    assert.match(envRaw, /^AGY_ORCHESTRATOR_PLANNER=gemini-4-carbon-high$/m);
     assert.match(envRaw, /^AGY_ORCHESTRATOR_EXECUTOR=claude-sonnet-5-5-medium$/m);
 
     const reloaded = loadConfig({
       TELEGRAM_BOT_TOKEN: "t",
       TELEGRAM_ALLOWED_USER_IDS: "111",
       AGY_MODEL: "gemini-pro-orchestrator-neon",
-      AGY_ORCHESTRATOR_PLANNER: "gemini-4-argon-high",
+      AGY_ORCHESTRATOR_PLANNER: "gemini-4-carbon-high",
       AGY_ORCHESTRATOR_EXECUTOR: "claude-sonnet-5-5-medium",
     });
-    assert.equal(reloaded.agy.orchestratorPlanner, "gemini-4-argon-high");
+    assert.equal(reloaded.agy.orchestratorPlanner, "gemini-4-carbon-high");
     assert.equal(reloaded.agy.orchestratorExecutor, "claude-sonnet-5-5-medium");
 
     // Reset pairing back to AGY default

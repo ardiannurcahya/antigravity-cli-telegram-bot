@@ -4,7 +4,7 @@ import { loadConfig } from "../src/config.js";
 import { DEFAULT_MODELS, getActiveModels, getModelMaxContext, parseAgyModelsOutput, renderContextProgressBar, setActiveModels } from "../src/models.js";
 
 const base = { TELEGRAM_BOT_TOKEN: "token", TELEGRAM_ALLOWED_USER_IDS: "123,456", AGY_WORKSPACE: "/srv/workspace" };
-test("loads full-control defaults and allowlist", () => { const config = loadConfig(base); assert.deepEqual(config.telegram.allowedUserIds, ["123", "456"]); assert.equal(config.telegram.privateOnly, true); assert.equal(config.agy.mode, "plan"); assert.equal(config.agy.sandbox, false); assert.equal(config.agy.allowSandboxDisable, true); assert.equal(config.agy.allowDangerouslySkipPermissions, false); assert.equal(config.agy.effort, "high"); assert.ok(config.agy.allowedModels.includes("gemini-3.7-flash-high")); assert.ok(config.agy.allowedModels.includes("claude-sonnet-4-6")); });
+test("loads full-control defaults and allowlist", () => { const config = loadConfig(base); assert.deepEqual(config.telegram.allowedUserIds, ["123", "456"]); assert.equal(config.telegram.privateOnly, true); assert.equal(config.agy.mode, "plan"); assert.equal(config.agy.sandbox, false); assert.equal(config.agy.allowSandboxDisable, true); assert.equal(config.agy.allowDangerouslySkipPermissions, false); assert.equal(config.agy.effort, "high"); assert.ok(config.agy.allowedModels.includes("gemini-4-hydrogen-high")); assert.ok(config.agy.allowedModels.includes("claude-sonnet-5-5-high")); });
 test("rejects invalid configuration", () => { assert.throws(() => loadConfig({ ...base, TELEGRAM_ALLOWED_USER_IDS: "" }), /at least one ID/); assert.throws(() => loadConfig({ ...base, AGY_WORKSPACE: "workspace" }), /absolute/); assert.throws(() => loadConfig({ ...base, AGY_MODE: "dangerously-skip-permissions" }), /AGY_MODE/); assert.throws(() => loadConfig({ ...base, AGY_EFFORT: "extreme" }), /AGY_EFFORT/); assert.throws(() => loadConfig({ ...base, AGY_ALLOWED_MODELS: "custom-model", AGY_MODEL: "other-model" }), /AGY_MODEL is not in AGY_ALLOWED_MODELS/); });
 test("accepts custom AGY_MODEL and AGY_ALLOWED_MODELS without requiring DEFAULT_MODELS update", () => {
   assert.deepEqual(loadConfig({ ...base, AGY_ALLOWED_MODELS: "future-model-1,future-model-2", AGY_MODEL: "future-model-1" }).agy.allowedModels, ["future-model-1", "future-model-2"]);
@@ -72,27 +72,30 @@ claude-sonnet-4-6         Claude Sonnet 4.6 (Thinking)
   assert.equal(getModelMaxContext("gemini-3.8-flash-medium"), 1_000_000);
 });
 
-test("DEFAULT_MODELS contains supported Gemini, Claude, and GPT models without obsolete 3.5 models", () => {
+test("DEFAULT_MODELS contains supported Gemini, Claude, and Orchestrator models without obsolete 3.x models", () => {
   const ids = DEFAULT_MODELS.map((m) => m.id);
-  assert.ok(!ids.some((id) => id.includes("gemini-3.5")), "gemini-3.5 models must not be in DEFAULT_MODELS");
-  assert.ok(ids.includes("gemini-3.8-flash-high"));
-  assert.ok(ids.includes("gemini-3.8-flash-medium"));
-  assert.ok(ids.includes("gemini-3.8-flash-low"));
-  assert.ok(ids.includes("gemini-3.7-flash-high"));
-  assert.ok(ids.includes("gemini-3.7-flash-medium"));
-  assert.ok(ids.includes("gemini-3.7-flash-low"));
-  assert.ok(ids.includes("gemini-3.6-flash-high"));
-  assert.ok(ids.includes("gemini-3.6-flash-medium"));
-  assert.ok(ids.includes("gemini-3.6-flash-low"));
-  assert.ok(ids.includes("gemini-3.1-pro-high"));
-  assert.ok(ids.includes("gemini-3.1-pro-low"));
-  assert.ok(ids.includes("claude-sonnet-4-6"));
-  assert.ok(ids.includes("claude-opus-4-6-thinking"));
+  assert.ok(!ids.some((id) => id.includes("gemini-3.")), "obsolete gemini-3.x models must not be in DEFAULT_MODELS");
+  assert.ok(ids.includes("gemini-4-neon-xhigh"));
+  assert.ok(ids.includes("gemini-4-neon-high"));
   assert.ok(ids.includes("gemini-4-neon-medium"));
-  assert.ok(ids.includes("gemini-pro-orchestrator-neon"));
+  assert.ok(ids.includes("gemini-4-neon-low"));
+  assert.ok(ids.includes("gemini-4-carbon-high"));
+  assert.ok(ids.includes("gemini-4-carbon-medium"));
+  assert.ok(ids.includes("gemini-4-carbon-low"));
+  assert.ok(ids.includes("gemini-4-hydrogen-xhigh"));
+  assert.ok(ids.includes("gemini-4-hydrogen-high"));
   assert.ok(ids.includes("gemini-4-hydrogen-medium"));
-  assert.ok(ids.includes("gpt-oss-120b-medium"));
-  assert.equal(ids.length, 33);
+  assert.ok(ids.includes("gemini-4-hydrogen-low"));
+  assert.ok(ids.includes("gemini-pro-orchestrator-neon"));
+  assert.ok(ids.includes("gemini-pro-orchestrator"));
+  assert.ok(ids.includes("gemini-pro-orchestrator-argon"));
+  assert.ok(ids.includes("claude-opus-5-5-high"));
+  assert.ok(ids.includes("claude-opus-5-5-medium"));
+  assert.ok(ids.includes("claude-opus-5-5-low"));
+  assert.ok(ids.includes("claude-sonnet-5-5-high"));
+  assert.ok(ids.includes("claude-sonnet-5-5-medium"));
+  assert.ok(ids.includes("claude-sonnet-5-5-low"));
+  assert.equal(ids.length, 20);
 });
 
 test("loads default STT provider as none and TTS mode as off", () => {

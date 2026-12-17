@@ -400,7 +400,7 @@ command("/stt")(async ({ context, chatId, args }) => {
   if (!args[0]) {
     const provider = currentSettings.sttProvider || context.config.stt?.provider || "none";
     const whisperModel = currentSettings.sttWhisperModel || context.config.stt?.whisperModel || "base";
-    const agyModel = currentSettings.sttAgyModel || context.config.stt?.agyModel || "gemini-3.8-flash-low";
+    const agyModel = currentSettings.sttAgyModel || context.config.stt?.agyModel || "gemini-4-hydrogen-low";
     const geminiModel = currentSettings.sttGeminiModel || context.config.stt?.geminiModel || "gemini-2.5-flash";
     const lang = currentSettings.sttLang || context.config.stt?.language || "de";
     const text = [

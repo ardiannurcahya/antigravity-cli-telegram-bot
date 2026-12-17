@@ -38,8 +38,8 @@ test("isModelAllowed keeps default active models allowed when AGY_ALLOWED_MODELS
   const context = { config } as Pick<AppContext, "config">;
 
   assert.equal(config.agy.allowedModelsExplicit, false);
-  assert.equal(isModelAllowed(context, "gemini-3.7-flash-high"), true);
-  assert.equal(isModelAllowed(context, "claude-sonnet-4-6"), true);
+  assert.equal(isModelAllowed(context, "gemini-4-hydrogen-high"), true);
+  assert.equal(isModelAllowed(context, "claude-sonnet-5-5-high"), true);
 });
 
 test("modelKeyboard includes configured custom models and filters by allowlist", () => {
