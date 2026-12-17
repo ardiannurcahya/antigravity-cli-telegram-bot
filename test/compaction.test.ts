@@ -24,9 +24,9 @@ test("contextButtonLabel renders dynamic labels based on session telemetry", () 
   assert.equal(contextButtonLabel({ contextTokens: "142k", contextPercentage: 14 }), "🧠 142k (14%)");
 });
 
-test("contextActionsKeyboard generates compact, refresh, fork, and rewind action buttons", () => {
+test("contextActionsKeyboard generates compact, refresh, fork, rewind, and auto-compact toggle buttons", () => {
   const keyboard = contextActionsKeyboard();
-  assert.equal(keyboard.inline_keyboard.length, 2);
+  assert.equal(keyboard.inline_keyboard.length, 3);
   assert.equal(keyboard.inline_keyboard[0].length, 2);
   assert.equal(keyboard.inline_keyboard[0][0].text, "🗜️ Compact Context");
   assert.equal(keyboard.inline_keyboard[0][0].callback_data, "action:compact:context");
@@ -37,6 +37,12 @@ test("contextActionsKeyboard generates compact, refresh, fork, and rewind action
   assert.equal(keyboard.inline_keyboard[1][0].callback_data, "action:fork");
   assert.equal(keyboard.inline_keyboard[1][1].text, "⏪ Rewind 1 Turn");
   assert.equal(keyboard.inline_keyboard[1][1].callback_data, "action:rewind");
+  assert.equal(keyboard.inline_keyboard[2].length, 1);
+  assert.equal(keyboard.inline_keyboard[2][0].text, "🗜️ Auto-Compact: Off");
+  assert.equal(keyboard.inline_keyboard[2][0].callback_data, "toggle:autocompact:context");
+
+  const enabledKeyboard = contextActionsKeyboard(true);
+  assert.equal(enabledKeyboard.inline_keyboard[2][0].text, "🗜️ Auto-Compact: On");
 });
 
 test("usageActionsKeyboard shows compact and refresh buttons when a conversation is active", () => {

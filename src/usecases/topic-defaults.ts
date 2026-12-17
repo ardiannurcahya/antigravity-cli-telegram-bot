@@ -120,6 +120,22 @@ export async function saveTopicDefaults(
     clearSessionKeys.mode = undefined;
     clearSessionKeys.verbose = undefined;
     clearSessionKeys.telemetryPostPrompt = undefined;
+    const existingTopicDefaults = context.state.topicDefaults?.(chatId);
+    const existingSessionSettings = context.state.session(chatId)?.settings;
+    if (
+      settings.autoCompact ||
+      existingTopicDefaults?.autoCompact !== undefined ||
+      existingSessionSettings?.autoCompact !== undefined
+    ) {
+      patch.autoCompact = Boolean(settings.autoCompact);
+      patch.autoCompactThresholdPct = settings.autoCompactThresholdPct;
+      patch.autoCompactIdleMinutes = settings.autoCompactIdleMinutes;
+      patch.autoCompactIdleMinPct = settings.autoCompactIdleMinPct;
+      clearSessionKeys.autoCompact = undefined;
+      clearSessionKeys.autoCompactThresholdPct = undefined;
+      clearSessionKeys.autoCompactIdleMinutes = undefined;
+      clearSessionKeys.autoCompactIdleMinPct = undefined;
+    }
   }
 
   await context.state.setTopicDefaults(chatId, patch);
@@ -174,6 +190,10 @@ export async function resetTopicDefaults(context: AppContext, chatId: ChatId, me
       mode: undefined,
       verbose: undefined,
       telemetryPostPrompt: undefined,
+      autoCompact: undefined,
+      autoCompactThresholdPct: undefined,
+      autoCompactIdleMinutes: undefined,
+      autoCompactIdleMinPct: undefined,
     });
   }
 

@@ -3,6 +3,7 @@ import type { CronScheduler } from "./cron/index.js";
 import type { JobQueue } from "./queue.js";
 import type { StateStore } from "./state.js";
 import type { TelegramClient } from "./telegram.js";
+import type { AutoCompactSweeper } from "./usecases/auto-compact.js";
 import type { AppConfig, ChatId } from "./types.js";
 
 export interface PendingCronConfirmation {
@@ -26,6 +27,7 @@ export interface AppContext {
   readonly telegram: TelegramClient;
   queue: JobQueue;
   cron?: CronScheduler;
+  autoCompactSweeper?: AutoCompactSweeper;
   readonly controllers: Map<string, AbortController>;
   readonly pendingDangerousCommands: Map<string, string[]>;
   readonly pendingCronConfirmations?: Map<string, PendingCronConfirmation>;

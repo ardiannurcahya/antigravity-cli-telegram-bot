@@ -84,6 +84,10 @@ export interface SessionSettings {
   ttsMode?: "off" | "voice-only" | "voice-and-text" | "auto";
   ttsVoice?: string;
   autoTopicRename?: boolean;
+  autoCompact?: boolean;
+  autoCompactThresholdPct?: number;
+  autoCompactIdleMinutes?: number;
+  autoCompactIdleMinPct?: number;
 }
 
 export interface Usage {
@@ -119,6 +123,12 @@ export interface SessionState {
   updatedAt?: string;
   pendingSubagentPoll?: PendingSubagentPoll | null;
   hasAutoRenamedTopic?: boolean;
+  lastAutoCompactedAt?: number;
+  lastAutoCompactFailedAt?: number;
+  lastAutoCompactConvId?: string;
+  turnsSinceLastAutoCompact?: number;
+  consecutiveAutoCompactFailures?: number;
+  autoCompactFailureNotifiedAt?: number;
 }
 
 export interface PendingSubagentPoll {
@@ -163,6 +173,10 @@ export interface TopicDefaults {
   mode?: "plan" | "accept-edits";
   verbose?: "silent" | "compact" | "detailed";
   telemetryPostPrompt?: TelemetryPostPromptMode;
+  autoCompact?: boolean;
+  autoCompactThresholdPct?: number;
+  autoCompactIdleMinutes?: number;
+  autoCompactIdleMinPct?: number;
 }
 
 export type SettingSource = "global" | "topic" | "session";
@@ -175,6 +189,7 @@ export interface ResolvedSettingSources {
   mode: SettingSource;
   verbose: SettingSource;
   telemetryPostPrompt: SettingSource;
+  autoCompact: SettingSource;
 }
 
 export interface PersistedState {
@@ -235,6 +250,11 @@ export interface AppConfig {
     autoTopicModel?: string;
     topicResetPrefix?: string;
     enableTopics: boolean;
+    autoCompactDefault: boolean;
+    autoCompactThresholdPct: number;
+    autoCompactIdleMinutes: number;
+    autoCompactIdleMinPct: number;
+    autoCompactSweepIntervalMin: number;
   };
   agy: AgyConfig;
   stt: {

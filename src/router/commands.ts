@@ -16,6 +16,7 @@ import {
   resolveEffectiveForumThreadId,
 } from "../domain/topic-namer.js";
 import {
+  autoCompactKeyboard,
   effortKeyboard,
   modeKeyboard,
   modelKeyboard,
@@ -46,6 +47,7 @@ import { resetForumTopicNameIfAutoRenamed } from "../usecases/topic-reset.js";
 import { handleSkillsCommand } from "../usecases/skills-command.js";
 import { handleMcpCommand } from "../usecases/mcp-command.js";
 import { handleBtwCommand } from "../usecases/btw-command.js";
+import { autoCompactStatusHtml, setAutoCompactSettings } from "../usecases/auto-compact.js";
 import { handleForkCommand } from "../usecases/fork-command.js";
 import { handleRewindCommand } from "../usecases/rewind-command.js";
 import { confirmPendingCronJob, handleCronCommand } from "../usecases/cron-command.js";
@@ -639,6 +641,62 @@ command("/compact")(async ({ context, chatId, args }) => {
     kind: "compact",
     prompt: args.length > 0 ? args.join(" ") : undefined,
   });
+});
+
+command("/autocompact")(async ({ context, chatId, args }) => {
+  const sub = args[0]?.toLowerCase().trim();
+  if (!sub || sub === "status") {
+    await replyWithHtml(context, chatId, autoCompactStatusHtml(context, chatId), autoCompactKeyboard(context, chatId));
+    return;
+  }
+  if (sub === "off" || sub === "0" || sub === "false" || sub === "disable") {
+    await setAutoCompactSettings(context, chatId, { autoCompact: false });
+    await replyWithHtml(context, chatId, autoCompactStatusHtml(context, chatId), autoCompactKeyboard(context, chatId));
+    return;
+  }
+  if (sub === "on" || sub === "1" || sub === "true" || sub === "enable") {
+    let thresholdPct: number | undefined;
+    let idleMinutes: number | undefined;
+    if (args[1] !== undefined) {
+      const rawPct = args[1].trim().replace(/%$/, "");
+      if (!/^\d+$/.test(rawPct) || Number.parseInt(rawPct, 10) <= 0) {
+        await replyWithHtml(
+          context,
+          chatId,
+          "⚠️ Invalid threshold percentage.\n\nUsage: <code>/autocompact on [pct] [idle_min]</code> (e.g. <code>/autocompact on 60 120</code>)",
+          autoCompactKeyboard(context, chatId)
+        );
+        return;
+      }
+      thresholdPct = Number.parseInt(rawPct, 10);
+    }
+    if (args[2] !== undefined) {
+      const rawIdle = args[2].trim().replace(/m$/i, "");
+      if (!/^\d+$/.test(rawIdle)) {
+        await replyWithHtml(
+          context,
+          chatId,
+          "⚠️ Invalid idle minutes.\n\nUsage: <code>/autocompact on [pct] [idle_min]</code> (e.g. <code>/autocompact on 60 120</code>)",
+          autoCompactKeyboard(context, chatId)
+        );
+        return;
+      }
+      idleMinutes = Number.parseInt(rawIdle, 10);
+    }
+    await setAutoCompactSettings(context, chatId, {
+      autoCompact: true,
+      autoCompactThresholdPct: thresholdPct,
+      autoCompactIdleMinutes: idleMinutes,
+    });
+    await replyWithHtml(context, chatId, autoCompactStatusHtml(context, chatId), autoCompactKeyboard(context, chatId));
+    return;
+  }
+  await replyWithHtml(
+    context,
+    chatId,
+    "Usage: <code>/autocompact</code>, <code>/autocompact on [pct] [idle_min]</code>, or <code>/autocompact off</code>.",
+    autoCompactKeyboard(context, chatId)
+  );
 });
 
 command("/autotopic", "/auto_topic", "/autotopicrename")(async ({ context, chatId, args }) => {

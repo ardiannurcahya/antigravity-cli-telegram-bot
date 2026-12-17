@@ -15,6 +15,7 @@ export function settingsText(settings: SessionSettings): string {
     settings.workspace ? `Workspace: ${settings.workspace}` : null,
     `Add dirs: ${settings.addDirs?.length || 0}`, `Slash commands: ${settings.disableSlashCommands ? "disabled" : "enabled"}`,
     `Auto topic rename: ${settings.autoTopicRename ? "enabled" : "disabled"}`,
+    `Auto-compact: ${settings.autoCompact ? `enabled (${settings.autoCompactThresholdPct ?? 65}%)` : "disabled"}`,
   ].filter(Boolean).join("\n");
 }
 
@@ -51,6 +52,7 @@ export function topicProfileHtml(context: AppContext, chatId: ChatId): string {
     `• <b>Mode:</b> <code>${escapeHtml(settings.mode || "accept-edits")}</code> (${sources.mode})`,
     `• <b>Verbose:</b> <code>${escapeHtml(settings.verbose || "detailed")}</code> (${sources.verbose})`,
     `• <b>Telemetry:</b> <code>${escapeHtml(settings.telemetryPostPrompt || "message")}</code> (${sources.telemetryPostPrompt})`,
+    `• <b>Auto-Compact:</b> <code>${settings.autoCompact ? `on (${settings.autoCompactThresholdPct ?? 65}% / ${settings.autoCompactIdleMinutes ? `${settings.autoCompactIdleMinutes}m idle` : "idle off"})` : "off"}</code> (${sources.autoCompact})`,
   ];
   if (settings.workspace) {
     lines.push(`• <b>Workspace:</b> <code>${escapeHtml(settings.workspace)}</code>`);
@@ -71,7 +73,8 @@ export function sessionInfoHtml(context: AppContext, chatId: ChatId): string {
   const modePin = sources.mode === "topic" ? " 📌" : "";
   const verbosePin = sources.verbose === "topic" ? " 📌" : "";
   const telemetryPin = sources.telemetryPostPrompt === "topic" ? " 📌" : "";
-  const hasTopicPins = Boolean(modelPin || effortPin || modePin || verbosePin || telemetryPin);
+  const autoCompactPin = sources.autoCompact === "topic" ? " 📌" : "";
+  const hasTopicPins = Boolean(modelPin || effortPin || modePin || verbosePin || telemetryPin || autoCompactPin);
 
   return [
     "✨ <b>New AGY conversation started.</b>\n",
@@ -80,6 +83,9 @@ export function sessionInfoHtml(context: AppContext, chatId: ChatId): string {
     `• <b>Mode:</b> <code>${escapeHtml(modeStr)}</code>${modePin}`,
     `• <b>Verbose:</b> <code>${escapeHtml(settings.verbose || "detailed")}</code>${verbosePin}`,
     `• <b>Telemetry:</b> <code>${escapeHtml(settings.telemetryPostPrompt || "message")}</code>${telemetryPin}`,
+    (settings.autoCompact || sources.autoCompact === "topic")
+      ? `• <b>Auto-Compact:</b> <code>${settings.autoCompact ? `On (${settings.autoCompactThresholdPct ?? 65}%)` : "Off"}</code>${autoCompactPin}`
+      : null,
     `• <b>Context Limit:</b> <code>${escapeHtml(contextStr)}</code>`,
     `• <b>Sandbox:</b> <code>${settings.sandbox ? "Enabled" : "Disabled"}</code>`,
     showAutoTopic ? `• <b>Auto-Topic:</b> <code>${settings.autoTopicRename ? "Enabled" : "Disabled"}</code>` : null,
