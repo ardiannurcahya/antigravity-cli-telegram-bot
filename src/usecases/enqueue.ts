@@ -39,15 +39,25 @@ export function cancelChatTasks(context: AppContext, chatId: ChatId): CancelChat
 }
 
 export function enqueueJob(context: AppContext, chatId: ChatId, job: Partial<QueueJob>): void {
+  // Always drop pending background silent compactions when a manual job arrives.
+  context.queue.removePendingSilentCompactions?.(chatId);
   const status = context.queue.statusForChat(chatId);
+  const isActiveSilentCompact = status.active?.kind === "compact" && status.active.silent === true;
+  if (isActiveSilentCompact) {
+    // Preempt active silent compaction immediately regardless of autoInterrupt setting.
+    context.controllers?.get(controllerKey("prompt", chatId))?.abort();
+    context.queue.cancelForChat(chatId);
+  }
+
   let effectivePrompt = job.prompt;
   if (context.config.telegram.autoInterrupt && job.kind !== "btw") {
     const queuedPrompts = context.queue.pendingForChat(chatId)
+      .filter((j) => j.silent !== true)
       .map((j) => j.prompt)
       .filter(Boolean) as string[];
 
     const parts: string[] = [];
-    if (status.active?.prompt && (job.kind === "prompt" || !job.kind)) {
+    if (!isActiveSilentCompact && status.active?.prompt && (job.kind === "prompt" || !job.kind)) {
       parts.push(status.active.prompt);
     }
     if (queuedPrompts.length > 0) {
@@ -59,7 +69,7 @@ export function enqueueJob(context: AppContext, chatId: ChatId, job: Partial<Que
     if (parts.length > 0) {
       effectivePrompt = parts.join("\n\n");
     }
-    if (status.active || status.queued > 0) {
+    if (!isActiveSilentCompact && (status.active || status.queued > 0)) {
       context.queue.cancelForChat(chatId);
     }
   }
