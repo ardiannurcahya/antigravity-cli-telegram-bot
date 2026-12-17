@@ -562,7 +562,10 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
 
     if (shouldSendText) {
       const isSeparateTelemetry = (telemetryMode === "message" || telemetryMode === "separate") && Boolean(result.text);
-      const keyboardNeeded = !isSeparateTelemetry;
+      const isInlineTelemetry = telemetryMode === "inline" && Boolean(result.text);
+      // Telegram rejects editMessageText on messages sent with a ReplyKeyboardMarkup.
+      // The bottom keyboard has is_persistent: true, so omitting it keeps the message editable.
+      const keyboardNeeded = !isSeparateTelemetry && !isInlineTelemetry;
       const sentMessages = await replyWithFormattedResponse(
         context,
         job.chatId,
@@ -620,17 +623,30 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
           ? `${lastMsg.text}\n\n${quoteHtml}`
           : `${lastMsg.text}\n\n${telemetryBlock}`;
         if (updatedText.length <= (context.config.telegram.maxMessageChars || 3900)) {
-          await context.telegram.editMessageText(
-            job.chatId,
-            lastMsg.message_id,
-            updatedText,
-            undefined,
-            lastMsg.parseMode
-          ).catch((editErr) => {
-            console.debug(`[Telemetry] In-place edit failed: ${(editErr as Error).message}`);
-          });
+          try {
+            await context.telegram.editMessageText(
+              job.chatId,
+              lastMsg.message_id,
+              updatedText,
+              undefined,
+              lastMsg.parseMode
+            );
+          } catch (editErr) {
+            console.debug(`[Telemetry] In-place edit failed, falling back to follow-up message: ${(editErr as Error).message}`);
+            await replyWithFormattedResponse(
+              context,
+              job.chatId,
+              telemetryBlock,
+              createMainKeyboard(settingsFor(context, job.chatId))
+            );
+          }
         } else {
-          await replyWithFormattedResponse(context, job.chatId, telemetryBlock);
+          await replyWithFormattedResponse(
+            context,
+            job.chatId,
+            telemetryBlock,
+            createMainKeyboard(settingsFor(context, job.chatId))
+          );
         }
       }
     }

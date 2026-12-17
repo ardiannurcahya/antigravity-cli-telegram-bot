@@ -97,8 +97,38 @@ test("verbose=silent with telemetryPostPrompt=inline skips startup bubble, keeps
     assert.ok(h.telegram.calls.some((c) => c.method === "sendChatAction"), "typing indicator must be sent");
     assert.ok(sent.some((t) => t.includes("Clean assistant reply.")), "final reply must be sent");
 
+    const replyCall = h.telegram.calls.find(
+      (c) => c.method === "sendMessage" && String(c.payload.text).includes("Clean assistant reply.")
+    );
+    assert.equal(replyCall?.payload.reply_markup, undefined, "inline telemetry reply must omit ReplyKeyboardMarkup so Telegram allows editMessageText");
+
     const edited = h.telegram.editedTexts();
     assert.ok(edited.some((t) => t.includes("blockquote expandable")), "inline telemetry quote must be appended via edit");
+  } finally {
+    h.cleanup();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("telemetryPostPrompt=inline falls back to follow-up message when editMessageText fails", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-inline-fallback-"));
+  const fakeBin = createFakeAgyBin(tempDir);
+  const h = createHarness({
+    AGY_BIN: fakeBin,
+    TELEGRAM_VERBOSE: "silent",
+    TELEMETRY_POST_PROMPT: "inline",
+  });
+  try {
+    await h.state.load();
+    h.telegram.failNext("editMessageText", new Error("Bad Request: message can't be edited"));
+    await runPromptJob(h as unknown as AppContext, { id: "j1b", chatId: 504, kind: "prompt", prompt: "Hi" }, () => false);
+
+    const sent = h.telegram.sentTexts();
+    assert.ok(sent.some((t) => t.includes("Clean assistant reply.")), "final reply must be sent");
+    assert.ok(
+      sent.some((t) => t.includes("blockquote expandable") || t.includes("Run:")),
+      "telemetry must fall back to a follow-up message when in-place edit fails"
+    );
   } finally {
     h.cleanup();
     fs.rmSync(tempDir, { recursive: true, force: true });

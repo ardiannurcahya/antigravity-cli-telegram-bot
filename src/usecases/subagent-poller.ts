@@ -429,7 +429,9 @@ export class SubagentPoller {
 
     const isSeparateTelemetry =
       (telemetryMode === "message" || telemetryMode === "separate") && Boolean(cleanText);
-    const keyboardNeeded = !isSeparateTelemetry;
+    const isInlineTelemetry = telemetryMode === "inline" && Boolean(cleanText);
+    // Telegram rejects editMessageText on messages sent with a ReplyKeyboardMarkup.
+    const keyboardNeeded = !isSeparateTelemetry && !isInlineTelemetry;
 
     const sentMessages = await replyWithFormattedResponse(
       context,
@@ -488,17 +490,30 @@ export class SubagentPoller {
         ? `${lastMsg.text}\n\n${quoteHtml}`
         : `${lastMsg.text}\n\n${telemetryBlock}`;
       if (updatedText.length <= (context.config.telegram.maxMessageChars || 3900)) {
-        await context.telegram.editMessageText(
-          params.chatId,
-          lastMsg.message_id,
-          updatedText,
-          undefined,
-          lastMsg.parseMode
-        ).catch((editErr) => {
-          console.debug(`[Telemetry] In-place edit failed: ${(editErr as Error).message}`);
-        });
+        try {
+          await context.telegram.editMessageText(
+            params.chatId,
+            lastMsg.message_id,
+            updatedText,
+            undefined,
+            lastMsg.parseMode
+          );
+        } catch (editErr) {
+          console.debug(`[Telemetry] In-place edit failed, falling back to follow-up message: ${(editErr as Error).message}`);
+          await replyWithFormattedResponse(
+            context,
+            params.chatId,
+            telemetryBlock,
+            createMainKeyboard(settingsFor(context, params.chatId))
+          );
+        }
       } else {
-        await replyWithFormattedResponse(context, params.chatId, telemetryBlock);
+        await replyWithFormattedResponse(
+          context,
+          params.chatId,
+          telemetryBlock,
+          createMainKeyboard(settingsFor(context, params.chatId))
+        );
       }
     }
   }
