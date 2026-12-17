@@ -122,6 +122,14 @@ export async function triggerCronJob(
   return promise;
 }
 
+/** Builds a compact, readable conversation title from the scheduled job prompt. */
+export function buildCronConversationTitle(prompt: string, maxLength = 80): string {
+  const compact = prompt.replace(/\s+/g, " ").trim();
+  const prefixed = compact ? `⏰ ${compact}` : "⏰ Scheduled task";
+  if (prefixed.length <= maxLength) return prefixed;
+  return `${prefixed.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
 export interface BuildCronPromptOptions {
   mode?: CronExecutionMode;
   timezone?: string;
@@ -241,11 +249,16 @@ async function executeCronRun(
       return { outcome: "silent" };
     }
 
+    const hasValidConvId = Boolean(result.conversationId && isUuid(result.conversationId));
+    if (hasValidConvId && result.conversationId) {
+      context.convDb.updateConversationTitle(result.conversationId, buildCronConversationTitle(job.prompt));
+    }
+
     const body = (result.text || "").trim() || "(No output returned)";
     const formatted = `⏰ **Scheduled task** (\`${job.id}\` · \`${job.schedule.raw}\`)\n\n${body}`;
     const replyMarkup =
-      result.conversationId && isUuid(result.conversationId)
-        ? { inline_keyboard: [[button("💬 Continue this session", `resume:use:${result.conversationId}`)]] }
+      hasValidConvId && result.conversationId
+        ? { inline_keyboard: [[button("💬 Continue this session", `resume:keep:${result.conversationId}`)]] }
         : createMainKeyboard(settings);
 
     await replyWithFormattedResponse(context, job.chatId, formatted, replyMarkup);

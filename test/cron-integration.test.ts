@@ -10,7 +10,7 @@ import { handleUpdate } from "../src/router/updates.js";
 import { StateStore } from "../src/state.js";
 import { loadConfig } from "../src/config.js";
 import { parseCronAddInput } from "../src/usecases/cron-command.js";
-import { buildCronExecutionPrompt, triggerCronJob, validateCronTriggerAccess } from "../src/usecases/cron-runner.js";
+import { buildCronConversationTitle, buildCronExecutionPrompt, triggerCronJob, validateCronTriggerAccess } from "../src/usecases/cron-runner.js";
 import { runPromptJob } from "../src/usecases/prompt-job.js";
 import type { AgyConfig, AgyResult, RunnerOptions } from "../src/types.js";
 import { asAppContext, callbackUpdate, createHarness, textUpdate } from "./helpers/fixtures.js";
@@ -256,6 +256,13 @@ test("triggerCronJob runs isolated ephemeral session, forbids silent permission 
     let capturedOptions: RunnerOptions | undefined;
     let capturedConfig: AgyConfig | undefined;
 
+    let capturedTitleUpdate: { id: string; title: string } | undefined;
+    const origUpdateTitle = harness.convDb.updateConversationTitle.bind(harness.convDb);
+    harness.convDb.updateConversationTitle = (id: string, title: string) => {
+      capturedTitleUpdate = { id, title };
+      return origUpdateTitle(id, title);
+    };
+
     const res = await triggerCronJob(ctx, job, {
       runAgyFn: async (cfg, prompt, convId, opts) => {
         capturedConfig = cfg;
@@ -297,7 +304,13 @@ test("triggerCronJob runs isolated ephemeral session, forbids silent permission 
     assert.ok(String(lastSend?.text).includes("2 PRs opened today."));
     const markup = lastSend?.reply_markup as { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
     assert.equal(markup.inline_keyboard[0][0].text, "💬 Continue this session");
-    assert.equal(markup.inline_keyboard[0][0].callback_data, `resume:use:${cronConvId}`);
+    assert.equal(markup.inline_keyboard[0][0].callback_data, `resume:keep:${cronConvId}`);
+    assert.deepEqual(capturedTitleUpdate, { id: cronConvId, title: "⏰ Summarize PRs" });
+    assert.equal(buildCronConversationTitle("  Line1\n  Line2  "), "⏰ Line1 Line2");
+    assert.equal(buildCronConversationTitle(""), "⏰ Scheduled task");
+    const longTitle = buildCronConversationTitle("A".repeat(120), 20);
+    assert.equal(longTitle.length, 20);
+    assert.ok(longTitle.endsWith("…"));
   } finally {
     harness.cleanup();
   }

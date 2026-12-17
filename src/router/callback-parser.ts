@@ -8,6 +8,7 @@ export type CallbackAction =
   | { kind: "menu"; menu: string; page: number }
   | { kind: "resume-page"; page: number }
   | { kind: "resume-use"; conversationId: string }
+  | { kind: "resume-keep"; conversationId: string }
   | { kind: "usage" }
   | { kind: "credits" }
   | { kind: "context" }
@@ -30,6 +31,7 @@ export type CallbackAction =
 
 const RESUME_PAGE_PREFIX = "resume:page:";
 const RESUME_USE_PREFIX = "resume:use:";
+const RESUME_KEEP_PREFIX = "resume:keep:";
 
 export function parseCallbackAction(data: string): CallbackAction | null {
   if (data === "noop") return { kind: "noop" };
@@ -50,6 +52,9 @@ export function parseCallbackAction(data: string): CallbackAction | null {
   }
   if (data.startsWith(RESUME_USE_PREFIX)) {
     return { kind: "resume-use", conversationId: data.slice(RESUME_USE_PREFIX.length).trim() };
+  }
+  if (data.startsWith(RESUME_KEEP_PREFIX)) {
+    return { kind: "resume-keep", conversationId: data.slice(RESUME_KEEP_PREFIX.length).trim() };
   }
   if (data === "action:usage") return { kind: "usage" };
   if (data === "action:credits") return { kind: "credits" };
@@ -100,6 +105,7 @@ export function serializeCallbackData(action: CallbackAction): string {
     case "menu": return action.page ? `menu:${action.menu}:${action.page}` : `menu:${action.menu}`;
     case "resume-page": return `${RESUME_PAGE_PREFIX}${action.page}`;
     case "resume-use": return `${RESUME_USE_PREFIX}${action.conversationId}`;
+    case "resume-keep": return `${RESUME_KEEP_PREFIX}${action.conversationId}`;
     case "usage": return "action:usage";
     case "credits": return "action:credits";
     case "context": return "action:context";

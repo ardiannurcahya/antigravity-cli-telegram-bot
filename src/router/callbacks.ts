@@ -65,7 +65,10 @@ export async function handleCallback(context: AppContext, callback: TelegramCall
       await showResumeMenu(context, chatId, action.page, messageId);
       return;
     case "resume-use":
-      await resumeConversation(context, chatId, messageId, action.conversationId);
+      await resumeConversation(context, chatId, messageId, action.conversationId, false);
+      return;
+    case "resume-keep":
+      await resumeConversation(context, chatId, messageId, action.conversationId, true);
       return;
     case "usage":
       enqueueJob(context, chatId, { kind: "usage" });
@@ -136,18 +139,34 @@ export async function handleCallback(context: AppContext, callback: TelegramCall
   }
 }
 
-async function resumeConversation(context: AppContext, chatId: import("../types.js").ChatId, messageId: number, convId: string): Promise<void> {
+async function resumeConversation(
+  context: AppContext,
+  chatId: import("../types.js").ChatId,
+  messageId: number,
+  convId: string,
+  preserveMessage = false
+): Promise<void> {
+  const settings = settingsFor(context, chatId);
   if (!isUuid(convId)) {
-    await context.telegram.editMessageText(chatId, messageId, "Selected conversation ID is not a valid UUID.", backKeyboard());
+    const invalidMsg = "Selected conversation ID is not a valid UUID.";
+    if (preserveMessage) {
+      await context.telegram.sendMessage(chatId, invalidMsg, createMainKeyboard(settings));
+    } else {
+      await context.telegram.editMessageText(chatId, messageId, invalidMsg, backKeyboard());
+    }
     return;
   }
   const summary = context.convDb.getConversationById(convId);
   if (!summary) {
-    await context.telegram.editMessageText(chatId, messageId, "Selected conversation was not found or is invalid.", backKeyboard());
+    const missingMsg = "Selected conversation was not found or is invalid.";
+    if (preserveMessage) {
+      await context.telegram.sendMessage(chatId, missingMsg, createMainKeyboard(settings));
+    } else {
+      await context.telegram.editMessageText(chatId, messageId, missingMsg, backKeyboard());
+    }
     return;
   }
   const currentSession = context.state.session(chatId) || {};
-  const settings = settingsFor(context, chatId);
   settings.continueSession = false;
   await context.state.setSession(chatId, {
     ...currentSession,
@@ -159,11 +178,25 @@ async function resumeConversation(context: AppContext, chatId: import("../types.
     updatedAt: new Date().toISOString(),
   });
   const relativeTime = formatRelativeTime(summary.last_modified_time);
+  const htmlText = `Session switched.\n\n<b>${escapeHtml(summary.display_title)}</b>\n${summary.step_count} steps · last used ${relativeTime}\n\nFuture prompts will continue this conversation.`;
+  const plainText = `Session switched.\n\n${summary.display_title}\n${summary.step_count} steps · last used ${relativeTime}\n\nFuture prompts will continue this conversation.`;
+
+  if (preserveMessage) {
+    // Keep the original cron output intact; only remove the inline button and post confirmation separately.
+    await context.telegram.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => undefined);
+    try {
+      await context.telegram.sendMessage(chatId, htmlText, createMainKeyboard(settings), "HTML");
+    } catch {
+      await context.telegram.sendMessage(chatId, plainText, createMainKeyboard(settings)).catch(() => undefined);
+    }
+    return;
+  }
+
   try {
     await context.telegram.editMessageText(
       chatId,
       messageId,
-      `Session switched.\n\n<b>${escapeHtml(summary.display_title)}</b>\n${summary.step_count} steps · last used ${relativeTime}\n\nFuture prompts will continue this conversation.`,
+      htmlText,
       { inline_keyboard: [] },
       "HTML"
     );
@@ -171,7 +204,7 @@ async function resumeConversation(context: AppContext, chatId: import("../types.
     await context.telegram.editMessageText(
       chatId,
       messageId,
-      `Session switched.\n\n${summary.display_title}\n${summary.step_count} steps · last used ${relativeTime}\n\nFuture prompts will continue this conversation.`,
+      plainText,
       { inline_keyboard: [] }
     ).catch(() => undefined);
   }

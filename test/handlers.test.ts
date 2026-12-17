@@ -263,6 +263,56 @@ test("callbacks: toggle, action:new, action:cancel, resume validation, menu rout
   }
 });
 
+test("callbacks: resume:keep preserves the original message, removes its inline button, and sends confirmation", async () => {
+  const harness = createHarness();
+  const ctx = asAppContext(harness);
+  const convId = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
+  const missingConvId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  try {
+    harness.convDb.upsertConversation({
+      conversation_id: convId,
+      title: "⏰ Morning briefing",
+      preview: "⏰ Morning briefing",
+      step_count: 8,
+      last_modified_time: Date.now(),
+    });
+    await harness.state.setSession(777, {
+      settings: {
+        ...harness.config.agy.defaults,
+        continueSession: true,
+      },
+    });
+
+    await handleCallback(ctx, callbackUpdate(`resume:keep:${convId}`, 777, 42));
+
+    // Original message text must never be overwritten
+    assert.equal(harness.telegram.editedTexts().length, 0);
+    // Inline button must be removed from message 42
+    const markupEdit = harness.telegram.lastPayload("editMessageReplyMarkup");
+    assert.equal(markupEdit?.message_id, 42);
+    assert.deepEqual(markupEdit?.reply_markup, { inline_keyboard: [] });
+    // Session must be switched
+    assert.equal(ctx.state.session(777)?.conversationId, convId);
+    assert.equal(ctx.state.session(777)?.conversationTitle, "⏰ Morning briefing");
+    assert.equal(ctx.state.session(777)?.settings?.continueSession, false);
+    // Confirmation must be sent as a new message
+    const sent = harness.telegram.lastPayload("sendMessage");
+    assert.match(String(sent?.text), /^Session switched\./);
+    assert.ok(String(sent?.text).includes("⏰ Morning briefing"));
+
+    // Invalid and missing UUIDs under resume:keep must also preserve the source message
+    await handleCallback(ctx, callbackUpdate("resume:keep:not-a-uuid", 777, 43));
+    assert.equal(harness.telegram.editedTexts().length, 0);
+    assert.equal(harness.telegram.lastPayload("sendMessage")?.text, "Selected conversation ID is not a valid UUID.");
+
+    await handleCallback(ctx, callbackUpdate(`resume:keep:${missingConvId}`, 777, 44));
+    assert.equal(harness.telegram.editedTexts().length, 0);
+    assert.equal(harness.telegram.lastPayload("sendMessage")?.text, "Selected conversation was not found or is invalid.");
+  } finally {
+    harness.cleanup();
+  }
+});
+
 test("callbacks: cli:update routes to the dangerous-command confirmation flow", async () => {
   const harness = createHarness();
   const ctx = asAppContext(harness);

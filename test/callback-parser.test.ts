@@ -13,6 +13,10 @@ test("callback parser decodes every wire format the keyboards emit", () => {
     kind: "resume-use",
     conversationId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
   });
+  assert.deepEqual(parseCallbackAction("resume:keep:f47ac10b-58cc-4372-a567-0e02b2c3d479"), {
+    kind: "resume-keep",
+    conversationId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+  });
   assert.deepEqual(parseCallbackAction("action:usage"), { kind: "usage" });
   assert.deepEqual(parseCallbackAction("action:credits"), { kind: "credits" });
   assert.deepEqual(parseCallbackAction("action:context"), { kind: "context" });
@@ -55,6 +59,7 @@ test("callback parser/serializer round-trips without loss", () => {
     "menu:models:4",
     "resume:page:1",
     "resume:use:f47ac10b-58cc-4372-a567-0e02b2c3d479",
+    "resume:keep:f47ac10b-58cc-4372-a567-0e02b2c3d479",
     "action:usage",
     "action:credits",
     "action:context",
