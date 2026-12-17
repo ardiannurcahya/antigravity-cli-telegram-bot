@@ -1,6 +1,6 @@
 import type { AppContext } from "../context.js";
 import { isUuid, formatRelativeTime } from "../db.js";
-import { isEffort, isMode, isVerbose, isMenuProfile } from "../config.js";
+import { isEffort, isMode, isVerbose, isMenuProfile, normalizeTelemetryPostPrompt } from "../config.js";
 import { createMainKeyboard } from "../keyboards.js";
 import { escapeHtml } from "../telegram.js";
 import { isTopicSession, settingsFor, updateSessionSettings, type SettingsOutputFormat } from "../domain/settings.js";
@@ -16,6 +16,7 @@ import {
   modeSandboxKeyboard,
   orchestratorKeyboard,
   sttKeyboard,
+  telemetryKeyboard,
   ttsKeyboard,
   verboseKeyboard,
 } from "../ui/inline-keyboards.js";
@@ -309,6 +310,19 @@ async function applySettingChange(context: AppContext, chatId: import("../types.
     await updateSessionSettings(context, chatId, { verbose: value });
     await context.telegram.editMessageText(chatId, messageId, `Verbose level set to ${value}.`, verboseKeyboard(context, chatId));
     return;
+  }
+  if (key === "telemetry") {
+    const normalized = normalizeTelemetryPostPrompt(value);
+    if (normalized) {
+      await updateSessionSettings(context, chatId, { telemetryPostPrompt: normalized });
+      await context.telegram.editMessageText(
+        chatId,
+        messageId,
+        `Post-prompt telemetry set to ${normalized}.`,
+        telemetryKeyboard(context, chatId)
+      );
+      return;
+    }
   }
   if (key === "ws" || key === "workspace") {
     if (value === "clear" || value === "default" || value === "reset") {

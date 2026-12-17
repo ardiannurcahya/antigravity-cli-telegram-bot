@@ -1,5 +1,6 @@
 import type { AppContext } from "../context.js";
 import { formatRelativeTime } from "../db.js";
+import { normalizeTelemetryPostPrompt } from "../config.js";
 import { getAvailableModels, isTopicSession, settingsFor } from "../domain/settings.js";
 import {
   findFamilyAndEffort,
@@ -198,6 +199,19 @@ export function verboseKeyboard(context: AppContext, chatId: ChatId): InlineKeyb
   return { inline_keyboard: rows };
 }
 
+export function telemetryKeyboard(context: AppContext, chatId: ChatId): InlineKeyboardMarkup {
+  const raw = settingsFor(context, chatId).telemetryPostPrompt || context.config.telegram.telemetryPostPrompt || "message";
+  const selected = normalizeTelemetryPostPrompt(raw) || "message";
+  const row1 = ["inline", "message"].map((value) => button(`${value === selected ? "✅ " : ""}${value}`, `set:telemetry:${value}`));
+  const row2 = ["progress", "off"].map((value) => button(`${value === selected ? "✅ " : ""}${value}`, `set:telemetry:${value}`));
+  const rows: InlineButton[][] = [row1, row2];
+  if (isTopicSession(context, chatId)) {
+    rows.push([button("📌 Save for this Topic", "action:savetopic:telemetry")]);
+  }
+  rows.push([button("‹ Back", "menu:main")]);
+  return { inline_keyboard: rows };
+}
+
 export function workspaceKeyboard(context: AppContext, chatId: ChatId, page = 0): InlineKeyboardMarkup {
   const pageSize = 6;
   const currentSettings = settingsFor(context, chatId);
@@ -303,7 +317,10 @@ export function modeSandboxKeyboard(context: AppContext, chatId: ChatId): Inline
     inline_keyboard: [
       [button(`⚙️ Mode: ${settings.mode}`, "menu:mode"), button(`🛡️ Sandbox: ${settings.sandbox ? "On" : "Off"}`, "menu:sandbox")],
       [button(`Verbose: ${settings.verbose || "detailed"}`, "menu:verbose"), button("Session Info", "menu:session")],
-      [button(`🏷️ Auto-Topic: ${settings.autoTopicRename ? "On" : "Off"}`, "toggle:autotopic")],
+      [
+        button(`📊 Telemetry: ${settings.telemetryPostPrompt || context.config.telegram.telemetryPostPrompt || "message"}`, "menu:telemetry"),
+        button(`🏷️ Auto-Topic: ${settings.autoTopicRename ? "On" : "Off"}`, "toggle:autotopic"),
+      ],
       [button("‹ Back", "menu:main")],
     ],
   };

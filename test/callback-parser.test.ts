@@ -31,6 +31,7 @@ test("callback parser decodes every wire format the keyboards emit", () => {
   assert.deepEqual(parseCallbackAction("action:savetopic:effort"), { kind: "savetopic", scope: "effort" });
   assert.deepEqual(parseCallbackAction("action:savetopic:mode"), { kind: "savetopic", scope: "mode" });
   assert.deepEqual(parseCallbackAction("action:savetopic:verbose"), { kind: "savetopic", scope: "verbose" });
+  assert.deepEqual(parseCallbackAction("action:savetopic:telemetry"), { kind: "savetopic", scope: "telemetry" });
   assert.deepEqual(parseCallbackAction("action:update_bot"), { kind: "update-bot" });
   assert.deepEqual(parseCallbackAction("action:new"), { kind: "new-session" });
   assert.deepEqual(parseCallbackAction("action:cancel"), { kind: "cancel" });
@@ -81,6 +82,7 @@ test("callback parser/serializer round-trips without loss", () => {
     "action:savetopic:effort",
     "action:savetopic:mode",
     "action:savetopic:verbose",
+    "action:savetopic:telemetry",
     "action:update_bot",
     "action:new",
     "action:cancel",

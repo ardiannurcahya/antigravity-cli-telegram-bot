@@ -62,6 +62,7 @@ test("/new resets the session and emits the golden session banner", async () => 
       "• <b>Effort:</b> <code>high</code>",
       "• <b>Mode:</b> <code>plan</code>",
       "• <b>Verbose:</b> <code>detailed</code>",
+      "• <b>Telemetry:</b> <code>message</code>",
       "• <b>Context Limit:</b> <code>1,000,000 tokens</code>",
       "• <b>Sandbox:</b> <code>Disabled</code>",
     ].join("\n");

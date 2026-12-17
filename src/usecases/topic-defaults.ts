@@ -9,7 +9,7 @@ import { topicProfileHtml } from "../ui/messages.js";
 import { replyWithHtml } from "../ui/reply.js";
 import type { ChatId, InlineKeyboardMarkup, SessionSettings, TopicDefaults } from "../types.js";
 
-export type TopicSaveScope = "all" | "model" | "orchestrator" | "effort" | "mode" | "verbose";
+export type TopicSaveScope = "all" | "model" | "orchestrator" | "effort" | "mode" | "verbose" | "telemetry";
 
 export function isTopicSaveScope(value: string): value is TopicSaveScope {
   return value === "all"
@@ -17,7 +17,8 @@ export function isTopicSaveScope(value: string): value is TopicSaveScope {
     || value === "orchestrator"
     || value === "effort"
     || value === "mode"
-    || value === "verbose";
+    || value === "verbose"
+    || value === "telemetry";
 }
 
 const NON_TOPIC_MESSAGE =
@@ -96,11 +97,15 @@ export async function saveTopicDefaults(
   } else if (scope === "verbose") {
     patch.verbose = settings.verbose || "detailed";
     clearSessionKeys.verbose = undefined;
+  } else if (scope === "telemetry") {
+    patch.telemetryPostPrompt = settings.telemetryPostPrompt || "message";
+    clearSessionKeys.telemetryPostPrompt = undefined;
   } else {
     patch.model = settings.model;
     patch.effort = settings.effort;
     patch.mode = settings.mode;
     patch.verbose = settings.verbose || "detailed";
+    patch.telemetryPostPrompt = settings.telemetryPostPrompt || "message";
     if (isOrchestratorModel(settings.model)) {
       patch.orchestratorPlanner = settings.orchestratorPlanner ?? null;
       patch.orchestratorExecutor = settings.orchestratorExecutor ?? null;
@@ -114,6 +119,7 @@ export async function saveTopicDefaults(
     clearSessionKeys.orchestratorExecutor = undefined;
     clearSessionKeys.mode = undefined;
     clearSessionKeys.verbose = undefined;
+    clearSessionKeys.telemetryPostPrompt = undefined;
   }
 
   await context.state.setTopicDefaults(chatId, patch);
@@ -139,6 +145,8 @@ export async function saveTopicDefaults(
     confirmation = `📌 <b>Saved effort</b> (<code>${escapeHtml(settings.effort)}</code>) <b>for this topic.</b>`;
   } else if (scope === "mode") {
     confirmation = `📌 <b>Saved mode</b> (<code>${escapeHtml(settings.mode)}</code>) <b>for this topic.</b>`;
+  } else if (scope === "telemetry") {
+    confirmation = `📌 <b>Saved telemetry</b> (<code>${escapeHtml(settings.telemetryPostPrompt || "message")}</code>) <b>for this topic.</b>`;
   } else {
     confirmation = `📌 <b>Saved verbose</b> (<code>${escapeHtml(settings.verbose || "detailed")}</code>) <b>for this topic.</b>`;
   }
@@ -165,6 +173,7 @@ export async function resetTopicDefaults(context: AppContext, chatId: ChatId, me
       orchestratorExecutor: undefined,
       mode: undefined,
       verbose: undefined,
+      telemetryPostPrompt: undefined,
     });
   }
 

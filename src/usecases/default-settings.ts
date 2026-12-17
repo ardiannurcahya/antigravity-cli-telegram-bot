@@ -27,6 +27,7 @@ export async function persistDefaultSettings(context: AppContext, chatId: ChatId
       AGY_MODE: settings.mode || "accept-edits",
       AGY_SANDBOX: settings.sandbox ? "1" : "0",
       TELEGRAM_VERBOSE: settings.verbose || "detailed",
+      TELEMETRY_POST_PROMPT: settings.telemetryPostPrompt || context.config.telegram.telemetryPostPrompt || "message",
       ...((settings.orchestratorPlanner || lines.some((l) => l.startsWith("AGY_ORCHESTRATOR_PLANNER=")))
         ? { AGY_ORCHESTRATOR_PLANNER: settings.orchestratorPlanner || "" }
         : {}),
@@ -63,6 +64,7 @@ export async function persistDefaultSettings(context: AppContext, chatId: ChatId
     context.config.agy.mode = settings.mode;
     context.config.agy.sandbox = settings.sandbox;
     context.config.telegram.verbose = settings.verbose || "detailed";
+    context.config.telegram.telemetryPostPrompt = settings.telemetryPostPrompt || context.config.telegram.telemetryPostPrompt || "message";
     if (context.config.stt) {
       if (settings.sttProvider) context.config.stt.provider = settings.sttProvider;
       if (settings.sttWhisperModel) context.config.stt.whisperModel = settings.sttWhisperModel;
@@ -81,7 +83,7 @@ export async function persistDefaultSettings(context: AppContext, chatId: ChatId
     const ttsLine = settings.ttsMode ? `\n• <b>TTS:</b> ${escapeHtml(settings.ttsMode)} (${escapeHtml(settings.ttsVoice || "default")})` : "";
     const sttLine = settings.sttProvider ? `\n• <b>STT:</b> ${escapeHtml(settings.sttProvider)} (${escapeHtml(settings.sttLang || "auto")})` : "";
     const autoTopicLine = settings.autoTopicRename !== undefined ? `\n• <b>Auto Topic Rename:</b> ${settings.autoTopicRename ? "On" : "Off"}` : "";
-    const text = `💾 <b>Settings saved as permanent defaults:</b>\n\n• <b>Model:</b> ${escapeHtml(formatModelDisplay(settings))}\n• <b>Effort:</b> ${settings.effort}\n• <b>Mode:</b> ${settings.mode === "accept-edits" ? "edit" : "plan"}\n• <b>Verbose:</b> ${escapeHtml(settings.verbose || "detailed")}\n• <b>Sandbox:</b> ${settings.sandbox ? "On" : "Off"}${ttsLine}${sttLine}${autoTopicLine}\n\n<i>These defaults will now apply to all new sessions and service restarts.</i>`;
+    const text = `💾 <b>Settings saved as permanent defaults:</b>\n\n• <b>Model:</b> ${escapeHtml(formatModelDisplay(settings))}\n• <b>Effort:</b> ${settings.effort}\n• <b>Mode:</b> ${settings.mode === "accept-edits" ? "edit" : "plan"}\n• <b>Verbose:</b> ${escapeHtml(settings.verbose || "detailed")}\n• <b>Telemetry:</b> ${escapeHtml(settings.telemetryPostPrompt || "message")}\n• <b>Sandbox:</b> ${settings.sandbox ? "On" : "Off"}${ttsLine}${sttLine}${autoTopicLine}\n\n<i>These defaults will now apply to all new sessions and service restarts.</i>`;
     if (messageId) {
       await context.telegram.editMessageText(chatId, messageId, text, { inline_keyboard: [[button("‹ Back to Menu", "menu:main")]] }, "HTML");
     } else {

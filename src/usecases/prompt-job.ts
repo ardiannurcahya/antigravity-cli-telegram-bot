@@ -168,15 +168,20 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
     }, 4000);
     const session = context.state.session(job.chatId);
     const settings = settingsFor(context, job.chatId);
+    const telemetryMode = settings.telemetryPostPrompt || context.config.telegram.telemetryPostPrompt || "message";
+    const verbose = settings.verbose || "detailed";
     const isCustomWorkspace = Boolean(settings.workspace);
     wsNotice = isCustomWorkspace ? `📁 <b>Workspace:</b> <code>${escapeHtml(settings.workspace!)}</code>\n` : "";
-    progressMessage = await context.telegram.sendMessage(
-      job.chatId,
-      `${wsNotice}⏳ AGY is starting... (${formatModelDisplay(settings)})`,
-      undefined,
-      "HTML"
-    );
-    void context.telegram.sendChatAction(job.chatId).catch(() => undefined);
+    const shouldCreateProgressBubble = verbose !== "silent" || telemetryMode === "progress";
+    if (shouldCreateProgressBubble) {
+      progressMessage = await context.telegram.sendMessage(
+        job.chatId,
+        `${wsNotice}⏳ AGY is starting... (${formatModelDisplay(settings)})`,
+        undefined,
+        "HTML"
+      );
+      void context.telegram.sendChatAction(job.chatId).catch(() => undefined);
+    }
     const startedAt = Date.now();
     const recentSteps: string[] = [];
 
@@ -256,17 +261,20 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
 
     let hasInitialized = false;
     let lastEventReceivedAt = Date.now();
-    heartbeatTimer = setInterval(() => {
-      if (isCancelled() || controller.signal.aborted) return;
-      const idleSec = Math.floor((Date.now() - lastEventReceivedAt) / 1000);
-      if (idleSec >= 3) {
-        updateProgress(null);
-      }
-    }, 2500);
+    let progressTicker: NodeJS.Timeout | undefined;
+    if (progressMessage) {
+      heartbeatTimer = setInterval(() => {
+        if (isCancelled() || controller.signal.aborted) return;
+        const idleSec = Math.floor((Date.now() - lastEventReceivedAt) / 1000);
+        if (idleSec >= 3) {
+          updateProgress(null);
+        }
+      }, 2500);
 
-    const progressTicker = setInterval(() => {
-      updateProgress(null);
-    }, 2500);
+      progressTicker = setInterval(() => {
+        updateProgress(null);
+      }, 2500);
+    }
 
     const effectiveWorkspace = settings.workspace || context.config.agy.workspace;
     const effectiveAgyConfig = effectiveWorkspace === context.config.agy.workspace
@@ -318,8 +326,8 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
         clearTimeout(progressTimeout);
         progressTimeout = null;
       }
-      clearInterval(progressTicker);
-      clearInterval(heartbeatTimer);
+      if (progressTicker) clearInterval(progressTicker);
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
       await context.state.clearInFlight(job.chatId);
     }
     if (isCancelled() || controller.signal.aborted) {
@@ -373,7 +381,6 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
       });
     }
 
-    const telemetryMode = settings.telemetryPostPrompt || context.config.telegram.telemetryPostPrompt || "message";
     const isProgressDeleted = (telemetryMode === "inline" || telemetryMode === "message" || telemetryMode === "separate" || context.config.telegram.progressMode === "delete");
 
     let liveContextTokens: number | null = null;
@@ -526,7 +533,6 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
         }
       }
     }
-    const verbose = settings.verbose || "detailed";
     let formattedText = result.text;
     const intermediate = result.intermediateText?.trim();
 
@@ -744,7 +750,7 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
       progressTimeout = null;
     }
     if (typingInterval) clearInterval(typingInterval);
-    clearInterval(heartbeatTimer);
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
     context.controllers.delete(controllerKey("prompt", job.chatId));
     clearSentImagePaths(job.chatId);
   }

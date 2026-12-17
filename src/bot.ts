@@ -92,6 +92,7 @@ const BOT_COMMANDS: Array<{ command: string; description: string }> = [
   { command: "mode", description: "Show or change plan/edit mode" },
   { command: "sandbox", description: "Show or change sandbox mode" },
   { command: "verbose", description: "Show or change verbose level (detailed, compact, silent)" },
+  { command: "telemetry", description: "Show or change post-prompt telemetry mode (inline, message, progress, off)" },
   { command: "savedefault", description: "Save current settings as permanent defaults" },
   { command: "topic", description: "Show or manage per-topic persistent defaults" },
   { command: "session", description: "Show session settings" },

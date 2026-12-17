@@ -162,6 +162,7 @@ export interface TopicDefaults {
   orchestratorExecutor?: string | null;
   mode?: "plan" | "accept-edits";
   verbose?: "silent" | "compact" | "detailed";
+  telemetryPostPrompt?: TelemetryPostPromptMode;
 }
 
 export type SettingSource = "global" | "topic" | "session";
@@ -173,6 +174,7 @@ export interface ResolvedSettingSources {
   orchestratorExecutor: SettingSource;
   mode: SettingSource;
   verbose: SettingSource;
+  telemetryPostPrompt: SettingSource;
 }
 
 export interface PersistedState {

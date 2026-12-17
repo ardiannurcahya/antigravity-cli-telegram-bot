@@ -123,6 +123,17 @@ export function isMenuProfile(value: string): value is import("./types.js").Menu
 export function isTtsMode(value: string): value is "off" | "voice-only" | "voice-and-text" | "auto" {
   return value === "off" || value === "voice-only" || value === "voice-and-text" || value === "auto";
 }
+export function normalizeTelemetryPostPrompt(value: string): "inline" | "message" | "progress" | "off" | null {
+  const raw = value.trim().toLowerCase();
+  if (raw === "inline") return "inline";
+  if (raw === "message" || raw === "separate") return "message";
+  if (raw === "progress") return "progress";
+  if (raw === "off") return "off";
+  return null;
+}
+export function isTelemetryPostPrompt(value: string): value is import("./types.js").TelemetryPostPromptMode {
+  return normalizeTelemetryPostPrompt(value) !== null;
+}
 
 function modelsFrom(env: Record<string, string | undefined>): string[] {
   const configured = (env.AGY_ALLOWED_MODELS || "").split(",").map((value) => value.trim()).filter(Boolean);
