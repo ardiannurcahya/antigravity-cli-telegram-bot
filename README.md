@@ -536,7 +536,7 @@ following variables are supported:
 | `STT_WHISPER_MODEL` | `base` | Model name for Whisper local transcription (e.g. `base`, `small`, `medium`). |
 | `STT_GEMINI_API_KEY` | Empty | Optional Gemini API key for `gemini` STT provider (falls back to `GEMINI_API_KEY`). |
 | `STT_GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model used for audio transcription. |
-| `STT_AGY_MODEL` | `gemini-3.8-flash-low` | AGY model used for multimodal `agy` STT provider. |
+| `STT_AGY_MODEL` | `gemini-4-hydrogen-low` | AGY model used for multimodal `agy` STT provider. |
 | `STT_LANGUAGE` | `en` | Default spoken language hint for STT (e.g. `de`, `en`). |
 | `TELEGRAM_STT_SHOW_TRANSCRIPT` | `1` | Send a preview bubble with transcribed text when session verbosity is detailed. |
 | `TTS_MODE` | `off` | Text-to-Speech playback mode: `off`, `auto`, `voice-only`, or `voice-and-text`. |
@@ -553,17 +553,11 @@ and models outside the configured model allowlist.
 The built-in model allowlist currently includes:
 
 - **Gemini 4 Neon**: `gemini-4-neon-xhigh`, `gemini-4-neon-high`, `gemini-4-neon-medium`, `gemini-4-neon-low`
+- **Gemini 4 Carbon**: `gemini-4-carbon-high`, `gemini-4-carbon-medium`, `gemini-4-carbon-low`
 - **Gemini 4 Hydrogen**: `gemini-4-hydrogen-xhigh`, `gemini-4-hydrogen-high`, `gemini-4-hydrogen-medium`, `gemini-4-hydrogen-low`
-- **Gemini 4 Argon**: `gemini-4-argon-high`, `gemini-4-argon-medium`, `gemini-4-argon-low`
-- **Orchestrator**: `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-g1-pro`
-- **Gemini 3.8 Flash**: `gemini-3.8-flash-high`, `gemini-3.8-flash-medium`, `gemini-3.8-flash-low`
-- **Gemini 3.7 Flash**: `gemini-3.7-flash-high`, `gemini-3.7-flash-medium`, `gemini-3.7-flash-low`
-- **Gemini 3.6 Flash**: `gemini-3.6-flash-high`, `gemini-3.6-flash-medium`, `gemini-3.6-flash-low`
-- **Gemini 3.1 Pro**: `gemini-3.1-pro-high`, `gemini-3.1-pro-low`
+- **Orchestrator**: `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator`, `gemini-pro-orchestrator-argon`
 - **Claude Opus 5.5**: `claude-opus-5-5-high`, `claude-opus-5-5-medium`, `claude-opus-5-5-low`
 - **Claude Sonnet 5.5**: `claude-sonnet-5-5-high`, `claude-sonnet-5-5-medium`, `claude-sonnet-5-5-low`
-- **Claude 4.6**: `claude-sonnet-4-6`, `claude-opus-4-6-thinking`
-- **GPT-OSS**: `gpt-oss-120b-medium`
 
 `AGY_ALLOWED_MODELS` can narrow this list, and `/models` reflects the live
 `agy models` output, including custom models. Orchestrator entries are collapsed

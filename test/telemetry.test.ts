@@ -24,7 +24,7 @@ test("TC-TEL-01: balanced nominal turn", () => {
     outputTokens: 280,
     toolCalls: 2,
     durationMs: 1_200,
-    model: "gemini-3.8-flash-high",
+    model: "gemini-4-hydrogen-high",
   };
 
   const block = buildTelemetryQuoteBlock(data);
@@ -33,7 +33,7 @@ test("TC-TEL-01: balanced nominal turn", () => {
   assert.match(block, /• \*\*Context growth:\*\* \+1,280 tokens \(feeds active context\)/);
   assert.match(block, /• \*\*Thinking tokens:\*\* 1,240 tokens — Balanced reasoning/);
   assert.match(block, /• \*\*Tool calls:\*\* 2 executions — Nominal \(verified on server\)/);
-  assert.match(block, /• \*\*Model & duration:\*\* Gemini 3\.8 Flash \(High\) · 1\.2s/);
+  assert.match(block, /• \*\*Model & duration:\*\* Gemini 4 Hydrogen \(High\) · 1\.2s/);
   assert.match(block, /📊 \*\*Session totals\*\*/);
   assert.match(block, /• \*\*Active context:\*\* 45,000 \/ 1,000,000 tokens \(5%\) — Nominal/);
   assert.match(block, /• \*\*Prompt cache:\*\* 90% hit rate — Warm cache \(optimal\)/);
@@ -161,7 +161,7 @@ test("chunking: telemetry footer is appended only to the final message chunk", (
     maxTokens: 1_000_000,
     toolCalls: 2,
     durationMs: 1500,
-    model: "gemini-3.8-flash-high",
+    model: "gemini-4-hydrogen-high",
   };
   const footer = buildTelemetryQuoteBlock(data);
   const fullResponse = `${longParagraph}\n\n${footer}`;

@@ -50,7 +50,7 @@ export function resolveAutoTopicModel(config: AppConfig, sessionModel?: string |
     config.agy?.model?.trim() ||
     sessionModel?.trim() ||
     config.stt?.agyModel?.trim() ||
-    "gemini-3.8-flash-low"
+    "gemini-4-hydrogen-low"
   );
 }
 

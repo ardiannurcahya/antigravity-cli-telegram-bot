@@ -52,7 +52,7 @@ export function settingsFor(context: AppContext, chatId: ChatId): SessionSetting
     workspace: null,
     sttProvider: config.stt?.provider ?? "none",
     sttWhisperModel: config.stt?.whisperModel ?? "base",
-    sttAgyModel: config.stt?.agyModel ?? "gemini-3.8-flash-low",
+    sttAgyModel: config.stt?.agyModel ?? "gemini-4-hydrogen-low",
     sttGeminiModel: config.stt?.geminiModel ?? "gemini-2.5-flash",
     sttLang: config.stt?.language ?? "en",
     ttsMode: config.tts?.mode ?? "off",

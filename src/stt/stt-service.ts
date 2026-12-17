@@ -74,7 +74,7 @@ export class AgySttService implements SttService {
     options?: { language?: string; signal?: AbortSignal }
   ): Promise<TranscriptionResult> {
     const startedAt = Date.now();
-    const model = this.config.stt.agyModel || "gemini-3.8-flash-low";
+    const model = this.config.stt.agyModel || "gemini-4-hydrogen-low";
     const prompt = `Transcribe the spoken language from the audio file "${audioFilePath}". Output ONLY the exact transcribed text, without any introduction, confirmation, explanation, formatting, or quotation marks. If no speech is audible or the file is empty, reply with [EMPTY].`;
 
     const args = [
