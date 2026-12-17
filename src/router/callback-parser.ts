@@ -20,7 +20,9 @@ export type CallbackAction =
   | { kind: "cancel" }
   | { kind: "cli"; command: string }
   | { kind: "toggle"; option: string }
-  | { kind: "set"; key: string; value: string };
+  | { kind: "set"; key: string; value: string }
+  | { kind: "prompt"; text: string }
+  | { kind: "dismiss" };
 
 const RESUME_PAGE_PREFIX = "resume:page:";
 const RESUME_USE_PREFIX = "resume:use:";
@@ -55,6 +57,11 @@ export function parseCallbackAction(data: string): CallbackAction | null {
   if (data === "action:update_bot") return { kind: "update-bot" };
   if (data === "action:new") return { kind: "new-session" };
   if (data === "action:cancel") return { kind: "cancel" };
+  if (data === "action:dismiss") return { kind: "dismiss" };
+  if (data.startsWith("prompt:")) {
+    const text = data.slice("prompt:".length).trim();
+    return text ? { kind: "prompt", text } : null;
+  }
   if (data.startsWith("cli:")) return { kind: "cli", command: data.slice("cli:".length) };
   if (data.startsWith("toggle:")) return { kind: "toggle", option: data.slice("toggle:".length) };
   if (data.startsWith("set:")) {
@@ -86,5 +93,7 @@ export function serializeCallbackData(action: CallbackAction): string {
     case "cli": return `cli:${action.command}`;
     case "toggle": return `toggle:${action.option}`;
     case "set": return `set:${action.key}:${action.value}`;
+    case "prompt": return `prompt:${action.text}`;
+    case "dismiss": return "action:dismiss";
   }
 }
