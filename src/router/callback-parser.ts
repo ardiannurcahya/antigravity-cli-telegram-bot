@@ -1,3 +1,5 @@
+import { isTopicSaveScope, type TopicSaveScope } from "../usecases/topic-defaults.js";
+
 /**
  * Typed representation of every inline-keyboard callback payload the bot
  * emits. `parseCallbackAction` is the single source of truth for decoding
@@ -16,6 +18,8 @@ export type CallbackAction =
   | { kind: "fork" }
   | { kind: "rewind" }
   | { kind: "setdefault" }
+  | { kind: "savetopic"; scope: TopicSaveScope }
+  | { kind: "resettopic" }
   | { kind: "update-bot" }
   | { kind: "new-session" }
   | { kind: "cancel" }
@@ -63,6 +67,11 @@ export function parseCallbackAction(data: string): CallbackAction | null {
   if (data === "action:fork") return { kind: "fork" };
   if (data === "action:rewind") return { kind: "rewind" };
   if (data === "action:setdefault") return { kind: "setdefault" };
+  if (data === "action:resettopic") return { kind: "resettopic" };
+  if (data.startsWith("action:savetopic:")) {
+    const scope = data.slice("action:savetopic:".length);
+    return isTopicSaveScope(scope) ? { kind: "savetopic", scope } : null;
+  }
   if (data === "action:update_bot") return { kind: "update-bot" };
   if (data === "action:new") return { kind: "new-session" };
   if (data === "action:cancel") return { kind: "cancel" };
@@ -113,6 +122,8 @@ export function serializeCallbackData(action: CallbackAction): string {
     case "fork": return "action:fork";
     case "rewind": return "action:rewind";
     case "setdefault": return "action:setdefault";
+    case "savetopic": return `action:savetopic:${action.scope}`;
+    case "resettopic": return "action:resettopic";
     case "update-bot": return "action:update_bot";
     case "new-session": return "action:new";
     case "cancel": return "action:cancel";

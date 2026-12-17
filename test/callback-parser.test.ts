@@ -24,6 +24,13 @@ test("callback parser decodes every wire format the keyboards emit", () => {
   assert.deepEqual(parseCallbackAction("action:fork"), { kind: "fork" });
   assert.deepEqual(parseCallbackAction("action:rewind"), { kind: "rewind" });
   assert.deepEqual(parseCallbackAction("action:setdefault"), { kind: "setdefault" });
+  assert.deepEqual(parseCallbackAction("action:resettopic"), { kind: "resettopic" });
+  assert.deepEqual(parseCallbackAction("action:savetopic:all"), { kind: "savetopic", scope: "all" });
+  assert.deepEqual(parseCallbackAction("action:savetopic:model"), { kind: "savetopic", scope: "model" });
+  assert.deepEqual(parseCallbackAction("action:savetopic:orchestrator"), { kind: "savetopic", scope: "orchestrator" });
+  assert.deepEqual(parseCallbackAction("action:savetopic:effort"), { kind: "savetopic", scope: "effort" });
+  assert.deepEqual(parseCallbackAction("action:savetopic:mode"), { kind: "savetopic", scope: "mode" });
+  assert.deepEqual(parseCallbackAction("action:savetopic:verbose"), { kind: "savetopic", scope: "verbose" });
   assert.deepEqual(parseCallbackAction("action:update_bot"), { kind: "update-bot" });
   assert.deepEqual(parseCallbackAction("action:new"), { kind: "new-session" });
   assert.deepEqual(parseCallbackAction("action:cancel"), { kind: "cancel" });
@@ -43,7 +50,7 @@ test("callback parser decodes every wire format the keyboards emit", () => {
 });
 
 test("callback parser rejects unknown payloads like the legacy fall-through", () => {
-  for (const unknown of ["", "action", "menu", "random:string", "actions:new", "prompt:", "prompt:   ", "cron:", "cron:list:other", "cron:run::chat", "cron:delete:id1:unknown"]) {
+  for (const unknown of ["", "action", "menu", "random:string", "actions:new", "action:savetopic:unknown", "prompt:", "prompt:   ", "cron:", "cron:list:other", "cron:run::chat", "cron:delete:id1:unknown"]) {
     assert.equal(parseCallbackAction(unknown), null, `"${unknown}" must not parse`);
   }
   // "set:" with an empty key reaches the set-handler but mutates nothing,
@@ -67,6 +74,13 @@ test("callback parser/serializer round-trips without loss", () => {
     "action:fork",
     "action:rewind",
     "action:setdefault",
+    "action:resettopic",
+    "action:savetopic:all",
+    "action:savetopic:model",
+    "action:savetopic:orchestrator",
+    "action:savetopic:effort",
+    "action:savetopic:mode",
+    "action:savetopic:verbose",
     "action:update_bot",
     "action:new",
     "action:cancel",

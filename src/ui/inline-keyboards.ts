@@ -1,6 +1,6 @@
 import type { AppContext } from "../context.js";
 import { formatRelativeTime } from "../db.js";
-import { getAvailableModels, settingsFor } from "../domain/settings.js";
+import { getAvailableModels, isTopicSession, settingsFor } from "../domain/settings.js";
 import {
   findFamilyAndEffort,
   formatOrchestratorPairing,
@@ -147,8 +147,12 @@ export function orchestratorKeyboard(context: AppContext, chatId: ChatId): Inlin
     );
   }
 
+  const isTopic = isTopicSession(context, chatId);
+  if (isTopic) {
+    rows.push([button("📌 Save for this Topic", "action:savetopic:orchestrator")]);
+  }
   rows.push([
-    button("⭐ Set as Default", "action:setdefault"),
+    button(isTopic ? "⭐ Set Global Default" : "⭐ Set as Default", "action:setdefault"),
     button("🔄 Reset Pairing", "set:orch:reset:default"),
   ]);
   rows.push([button("‹ Back to Models", "menu:models"), button("‹ Main Menu", "menu:main")]);
@@ -158,13 +162,23 @@ export function orchestratorKeyboard(context: AppContext, chatId: ChatId): Inlin
 export function effortKeyboard(context: AppContext, chatId: ChatId): InlineKeyboardMarkup {
   const selected = settingsFor(context, chatId).effort;
   const choices = ["low", "medium", "high"].map((value) => button(`${value === selected ? "✅ " : ""}${value}`, `set:effort:${value}`));
-  return { inline_keyboard: [choices, [button("‹ Back", "menu:main")]] };
+  const rows: InlineButton[][] = [choices];
+  if (isTopicSession(context, chatId)) {
+    rows.push([button("📌 Save for this Topic", "action:savetopic:effort")]);
+  }
+  rows.push([button("‹ Back", "menu:main")]);
+  return { inline_keyboard: rows };
 }
 
 export function modeKeyboard(context: AppContext, chatId: ChatId): InlineKeyboardMarkup {
   const selected = settingsFor(context, chatId).mode;
   const choices = ["plan", "accept-edits"].map((value) => button(`${value === selected ? "✅ " : ""}${value}`, `set:mode:${value}`));
-  return { inline_keyboard: [choices, [button("‹ Back", "menu:main")]] };
+  const rows: InlineButton[][] = [choices];
+  if (isTopicSession(context, chatId)) {
+    rows.push([button("📌 Save for this Topic", "action:savetopic:mode")]);
+  }
+  rows.push([button("‹ Back", "menu:main")]);
+  return { inline_keyboard: rows };
 }
 
 export function sandboxKeyboard(context: AppContext, chatId: ChatId): InlineKeyboardMarkup {
@@ -176,7 +190,12 @@ export function sandboxKeyboard(context: AppContext, chatId: ChatId): InlineKeyb
 export function verboseKeyboard(context: AppContext, chatId: ChatId): InlineKeyboardMarkup {
   const selected = settingsFor(context, chatId).verbose || "detailed";
   const choices = ["detailed", "compact", "silent"].map((value) => button(`${value === selected ? "✅ " : ""}${value}`, `set:verbose:${value}`));
-  return { inline_keyboard: [choices, [button("‹ Back", "menu:main")]] };
+  const rows: InlineButton[][] = [choices];
+  if (isTopicSession(context, chatId)) {
+    rows.push([button("📌 Save for this Topic", "action:savetopic:verbose")]);
+  }
+  rows.push([button("‹ Back", "menu:main")]);
+  return { inline_keyboard: rows };
 }
 
 export function workspaceKeyboard(context: AppContext, chatId: ChatId, page = 0): InlineKeyboardMarkup {
@@ -301,7 +320,7 @@ export function cliToolsKeyboard(context: AppContext, chatId: ChatId): InlineKey
       [button(contextButtonLabel(session), "action:context"), button("Custom /agy", "menu:custom")],
       [button("Changelog", "cli:changelog"), button("CLI Help", "cli:help")],
       [button("CLI Version", "cli:version"), button("Update CLI", "cli:update")],
-      [button("🔄 Update Bot", "action:update_bot"), button("💾 Set as Default", "action:setdefault")],
+      [button("🔄 Update Bot", "action:update_bot"), button("💾 Set as Default", isTopicSession(context, chatId) ? "menu:savedefault" : "action:setdefault")],
       [button("New session", "action:new"), button(`🏷️ Auto-Topic: ${settings.autoTopicRename ? "On" : "Off"}`, "toggle:autotopic")],
       [button("‹ Back", "menu:main")],
     ],
@@ -458,6 +477,25 @@ export function ttsVoiceKeyboard(context: AppContext, chatId: ChatId): InlineKey
     button(`${choice.id === selected ? "✅ " : ""}${choice.label}`, `set:tts:voice:${choice.id}`),
   ]);
   rows.push([button("‹ Back", "menu:tts")]);
+  return { inline_keyboard: rows };
+}
+
+export function saveDefaultScopeKeyboard(): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [button("📌 This Topic", "action:savetopic:all"), button("⭐ Global (.env)", "action:setdefault")],
+    ],
+  };
+}
+
+export function topicProfileKeyboard(context: AppContext, chatId: ChatId): InlineKeyboardMarkup {
+  const rows: InlineButton[][] = [
+    [button("📌 Save current for Topic", "action:savetopic:all")],
+  ];
+  if (context.state.topicDefaults?.(chatId)) {
+    rows.push([button("♻️ Reset Topic Defaults", "action:resettopic")]);
+  }
+  rows.push([button("‹ Back to Menu", "menu:main")]);
   return { inline_keyboard: rows };
 }
 

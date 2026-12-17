@@ -155,9 +155,30 @@ export interface InFlightJob {
   conversationId?: string | null;
 }
 
+export interface TopicDefaults {
+  model?: string | null;
+  effort?: "low" | "medium" | "high";
+  orchestratorPlanner?: string | null;
+  orchestratorExecutor?: string | null;
+  mode?: "plan" | "accept-edits";
+  verbose?: "silent" | "compact" | "detailed";
+}
+
+export type SettingSource = "global" | "topic" | "session";
+
+export interface ResolvedSettingSources {
+  model: SettingSource;
+  effort: SettingSource;
+  orchestratorPlanner: SettingSource;
+  orchestratorExecutor: SettingSource;
+  mode: SettingSource;
+  verbose: SettingSource;
+}
+
 export interface PersistedState {
   updateOffset: number;
   sessions: Record<string, SessionState>;
+  topicDefaults?: Record<string, TopicDefaults>;
   inFlight?: Record<string, InFlightJob>;
 }
 

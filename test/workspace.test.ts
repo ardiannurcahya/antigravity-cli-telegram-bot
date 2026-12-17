@@ -125,13 +125,15 @@ test("resetSession lifecycle: clears workspace in 1:1 DMs (Option A) and preserv
     // Simulate /new in 1:1 DM by default (resetSession without explicit preserveWorkspace argument)
     await store.resetSession(dmChatId);
     const dmSession = store.session(dmChatId);
-    assert.equal(dmSession?.settings?.mode, "plan", "Mode should be preserved in DM");
+    assert.equal(dmSession?.settings?.mode, undefined, "Session mode override should be cleared on reset");
+    assert.equal(dmSession?.settings?.sandbox, false, "Non-execution session settings should be preserved in DM");
     assert.equal(dmSession?.settings?.workspace, null, "Workspace should be reset to null in DM by default");
 
     // Simulate /new in Forum Topic by default (resetSession without explicit preserveWorkspace argument)
     await store.resetSession(topicChatId);
     const topicSession = store.session(topicChatId);
-    assert.equal(topicSession?.settings?.mode, "plan", "Mode should be preserved in Topic");
+    assert.equal(topicSession?.settings?.mode, undefined, "Session mode override should be cleared on reset");
+    assert.equal(topicSession?.settings?.sandbox, false, "Non-execution session settings should be preserved in Topic");
     assert.equal(topicSession?.settings?.workspace, "/home/user/projects/topic-repo", "Workspace should be preserved in Topic by default");
 
     // Verify explicit preserveWorkspace = true is honored in DM

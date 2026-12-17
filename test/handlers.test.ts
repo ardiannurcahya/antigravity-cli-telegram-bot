@@ -232,8 +232,8 @@ test("callbacks: toggle, action:new, action:cancel, resume validation, menu rout
 
     await handleCallback(ctx, callbackUpdate("action:new"));
     assert.equal(ctx.state.session(777)?.conversationId, undefined);
-    assert.equal(ctx.state.session(777)?.settings?.continueSession, false);
-    assert.equal(ctx.state.session(777)?.settings?.newProject, false);
+    assert.equal(settingsFor(ctx, 777).continueSession, false);
+    assert.equal(settingsFor(ctx, 777).newProject, false);
     assert.match(String(harness.telegram.editedTexts().at(-1)), /^✨ <b>New AGY conversation started\.<\/b>/);
 
     await handleCallback(ctx, callbackUpdate("action:cancel"));

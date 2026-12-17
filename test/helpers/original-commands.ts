@@ -3,7 +3,7 @@
  * preserved here as the parity baseline for the command registry.
  */
 export const ORIGINAL_COMMANDS: string[] = [
-  "/start", "/menu", "/help", "/new", "/setdefault", "/savedefault", "/save_default", "/save",
+  "/start", "/menu", "/help", "/new", "/setdefault", "/savedefault", "/save_default", "/save", "/topic",
   "/update", "/update_bot", "/update-bot", "/upgrade", "/restart", "/restart_bot", "/restart-bot", "/reboot",
   "/models", "/model", "/orchestrator", "/effort", "/mode", "/sandbox", "/verbose", "/agent", "/project", "/add-dir",
   "/output-format", "/json-schema", "/log-file", "/print-timeout", "/resume", "/sessions", "/continue",

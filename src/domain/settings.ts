@@ -1,9 +1,20 @@
 import { isEffort, isMode, isVerbose, isMenuProfile } from "../config.js";
 import { getActiveModels, getModelMaxContext, modelLabel } from "../models.js";
+import { resolveEffectiveForumThreadId } from "./topic-namer.js";
 import type { AppContext } from "../context.js";
-import type { ChatId, ModelOption, SessionSettings } from "../types.js";
+import type {
+  ChatId,
+  ModelOption,
+  ResolvedSettingSources,
+  SessionSettings,
+  SettingSource,
+} from "../types.js";
 
 export type SettingsOutputFormat = NonNullable<SessionSettings["outputFormat"]>;
+
+export function isTopicSession(context: Pick<AppContext, "config">, chatId: ChatId): boolean {
+  return resolveEffectiveForumThreadId(chatId, context.config?.telegram?.enableTopics).threadId !== undefined;
+}
 
 export function isModelAllowed(context: Pick<AppContext, "config">, modelId: string): boolean {
   const { allowedModels, allowedModelsExplicit } = context.config.agy;
@@ -26,6 +37,8 @@ export function getAvailableModels(context: Pick<AppContext, "config" | "state">
   };
   if (context.config.agy.model) register(context.config.agy.model);
   if (chatId !== undefined) {
+    const topicModel = context.state.topicDefaults?.(chatId)?.model;
+    if (typeof topicModel === "string") register(topicModel);
     const storedModel = context.state.session(chatId)?.settings?.model;
     if (typeof storedModel === "string") register(storedModel);
   }
@@ -36,7 +49,10 @@ export function getAvailableModels(context: Pick<AppContext, "config" | "state">
   return [...byId.values()].filter((model) => isModelAllowed(context, model.id));
 }
 
-export function settingsFor(context: AppContext, chatId: ChatId): SessionSettings {
+export function resolveSettingsWithSources(
+  context: AppContext,
+  chatId: ChatId
+): { settings: SessionSettings; sources: ResolvedSettingSources } {
   const config = context.config;
   const defaults: SessionSettings = {
     model: config.agy.model || null,
@@ -59,36 +75,103 @@ export function settingsFor(context: AppContext, chatId: ChatId): SessionSetting
     ttsVoice: config.tts?.voice ?? "en-US-AndrewMultilingualNeural",
     autoTopicRename: config.telegram.autoTopicRename ?? false,
   };
-  const stored = context.state.session(chatId)?.settings || {};
+
   const defaultPlanner = defaults.orchestratorPlanner && isModelAllowed(context, defaults.orchestratorPlanner)
     ? defaults.orchestratorPlanner
     : null;
   const defaultExecutor = defaults.orchestratorExecutor && isModelAllowed(context, defaults.orchestratorExecutor)
     ? defaults.orchestratorExecutor
     : null;
-  const resolveOrchestratorRole = (hasKey: boolean, raw: unknown, fallback: string | null): string | null => {
-    if (hasKey) {
-      if (raw === null) return null;
+
+  const sources: ResolvedSettingSources = {
+    model: "global",
+    effort: "global",
+    orchestratorPlanner: "global",
+    orchestratorExecutor: "global",
+    mode: "global",
+    verbose: "global",
+  };
+
+  const resolveOrchestratorLayer = (
+    layer: Record<string, unknown>,
+    key: "orchestratorPlanner" | "orchestratorExecutor",
+    current: string | null,
+    currentSource: SettingSource,
+    layerSource: SettingSource
+  ): { value: string | null; source: SettingSource } => {
+    if (Object.prototype.hasOwnProperty.call(layer, key)) {
+      const raw = layer[key];
+      if (raw === null) return { value: null, source: layerSource };
       if (typeof raw === "string" && raw.trim() && isModelAllowed(context, raw.trim())) {
-        return raw.trim();
+        return { value: raw.trim(), source: layerSource };
       }
     }
-    return fallback;
+    return { value: current, source: currentSource };
   };
+
+  let model = defaults.model;
+  let effort = defaults.effort;
+  let orchestratorPlanner = defaultPlanner;
+  let orchestratorExecutor = defaultExecutor;
+  let mode = defaults.mode;
+  let verbose = defaults.verbose;
+
+  // Tier 2: Per-topic defaults (state.json topicDefaults)
+  const topic = context.state.topicDefaults?.(chatId) || {};
+  if (typeof topic.model === "string" && isModelAllowed(context, topic.model)) {
+    model = topic.model;
+    sources.model = "topic";
+  }
+  if (typeof topic.effort === "string" && isEffort(topic.effort)) {
+    effort = topic.effort;
+    sources.effort = "topic";
+  }
+  const topicPlanner = resolveOrchestratorLayer(topic as Record<string, unknown>, "orchestratorPlanner", orchestratorPlanner, sources.orchestratorPlanner, "topic");
+  orchestratorPlanner = topicPlanner.value;
+  sources.orchestratorPlanner = topicPlanner.source;
+  const topicExecutor = resolveOrchestratorLayer(topic as Record<string, unknown>, "orchestratorExecutor", orchestratorExecutor, sources.orchestratorExecutor, "topic");
+  orchestratorExecutor = topicExecutor.value;
+  sources.orchestratorExecutor = topicExecutor.source;
+  if (typeof topic.mode === "string" && isMode(topic.mode)) {
+    mode = topic.mode;
+    sources.mode = "topic";
+  }
+  if (typeof topic.verbose === "string" && isVerbose(topic.verbose)) {
+    verbose = topic.verbose;
+    sources.verbose = "topic";
+  }
+
+  // Tier 3: Active session overrides (state.json sessions[chatId].settings)
+  const stored = context.state.session(chatId)?.settings || {};
+  if (typeof stored.model === "string" && isModelAllowed(context, stored.model)) {
+    model = stored.model;
+    sources.model = "session";
+  }
+  if (typeof stored.effort === "string" && isEffort(stored.effort)) {
+    effort = stored.effort;
+    sources.effort = "session";
+  }
+  const sessionPlanner = resolveOrchestratorLayer(stored as Record<string, unknown>, "orchestratorPlanner", orchestratorPlanner, sources.orchestratorPlanner, "session");
+  orchestratorPlanner = sessionPlanner.value;
+  sources.orchestratorPlanner = sessionPlanner.source;
+  const sessionExecutor = resolveOrchestratorLayer(stored as Record<string, unknown>, "orchestratorExecutor", orchestratorExecutor, sources.orchestratorExecutor, "session");
+  orchestratorExecutor = sessionExecutor.value;
+  sources.orchestratorExecutor = sessionExecutor.source;
+  if (typeof stored.mode === "string" && isMode(stored.mode)) {
+    mode = stored.mode;
+    sources.mode = "session";
+  }
+  if (typeof stored.verbose === "string" && isVerbose(stored.verbose)) {
+    verbose = stored.verbose;
+    sources.verbose = "session";
+  }
+
   const settings: SessionSettings = {
-    model: typeof stored.model === "string" && isModelAllowed(context, stored.model) ? stored.model : defaults.model,
-    effort: typeof stored.effort === "string" && isEffort(stored.effort) ? stored.effort : defaults.effort,
-    orchestratorPlanner: resolveOrchestratorRole(
-      Object.prototype.hasOwnProperty.call(stored, "orchestratorPlanner"),
-      stored.orchestratorPlanner,
-      defaultPlanner
-    ),
-    orchestratorExecutor: resolveOrchestratorRole(
-      Object.prototype.hasOwnProperty.call(stored, "orchestratorExecutor"),
-      stored.orchestratorExecutor,
-      defaultExecutor
-    ),
-    mode: typeof stored.mode === "string" && isMode(stored.mode) ? stored.mode : defaults.mode,
+    model,
+    effort,
+    orchestratorPlanner,
+    orchestratorExecutor,
+    mode,
     sandbox: typeof stored.sandbox === "boolean" ? stored.sandbox : defaults.sandbox,
     menuProfile: typeof stored.menuProfile === "string" && isMenuProfile(stored.menuProfile) ? stored.menuProfile : defaults.menuProfile,
     agent: typeof stored.agent === "string" && stored.agent.trim() ? stored.agent.trim() : defaults.agent,
@@ -101,7 +184,7 @@ export function settingsFor(context: AppContext, chatId: ChatId): SessionSetting
     logFile: typeof stored.logFile === "string" && stored.logFile.trim() ? stored.logFile : null,
     outputFormat: stored.outputFormat === "text" || stored.outputFormat === "json" || stored.outputFormat === "stream-json" ? stored.outputFormat : defaults.outputFormat,
     printTimeout: typeof stored.printTimeout === "string" && stored.printTimeout.trim() ? stored.printTimeout.trim() : null,
-    verbose: typeof stored.verbose === "string" && isVerbose(stored.verbose) ? stored.verbose : defaults.verbose,
+    verbose,
     workspace: typeof stored.workspace === "string" && stored.workspace.trim() ? stored.workspace.trim() : defaults.workspace,
     sttProvider: stored.sttProvider === "agy" || stored.sttProvider === "whisper-local" || stored.sttProvider === "gemini" || stored.sttProvider === "none" ? stored.sttProvider : defaults.sttProvider,
     sttWhisperModel: typeof stored.sttWhisperModel === "string" && stored.sttWhisperModel.trim() ? stored.sttWhisperModel.trim() : defaults.sttWhisperModel,
@@ -113,12 +196,33 @@ export function settingsFor(context: AppContext, chatId: ChatId): SessionSetting
     autoTopicRename: typeof stored.autoTopicRename === "boolean" ? stored.autoTopicRename : defaults.autoTopicRename,
   };
   if (config.agy.sandbox && !config.agy.allowSandboxDisable) settings.sandbox = true;
-  return settings;
+  return { settings, sources };
+}
+
+export function settingsFor(context: AppContext, chatId: ChatId): SessionSettings {
+  return resolveSettingsWithSources(context, chatId).settings;
 }
 
 export function effectiveWorkspaceFor(context: AppContext, chatId: ChatId): string {
   const custom = settingsFor(context, chatId).workspace;
   return custom || context.config.agy.workspace;
+}
+
+export async function updateSessionSettings(
+  context: AppContext,
+  chatId: ChatId,
+  patch: Partial<SessionSettings>
+): Promise<SessionSettings> {
+  const existing: Partial<SessionSettings> = { ...(context.state.session(chatId)?.settings || {}) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      delete existing[key as keyof SessionSettings];
+    } else {
+      (existing as Record<string, unknown>)[key] = value;
+    }
+  }
+  await context.state.setSession(chatId, { settings: existing, updatedAt: new Date().toISOString() });
+  return settingsFor(context, chatId);
 }
 
 export async function saveSettings(context: AppContext, chatId: ChatId, settings: SessionSettings): Promise<void> {

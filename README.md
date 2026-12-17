@@ -244,7 +244,8 @@ system prefix.
 | `/model` | Show the current model. |
 | `/model ID` | Select an allowed model. |
 | `/orchestrator [planner\|executor\|reset]` | Configure the Orchestrator planner/executor pairing and per-role effort. |
-| `/setdefault` | Persist the current model, effort, mode, sandbox, and Orchestrator pairing as service defaults. |
+| `/setdefault` | Persist current settings as global `.env` defaults (or choose Topic vs Global inside forum topics). |
+| `/topic` | View the current forum topic's effective profile (`topic` / `global` / `session` sources) and save or reset topic defaults. |
 | `/effort` | Show the current reasoning effort. |
 | `/effort LEVEL` | Set `low`, `medium`, or `high` effort. |
 | `/mode` | Show the current execution mode. |
@@ -348,6 +349,17 @@ For software development workflows, `/workspace` enables scoping the working dir
 - **Visual Feedback on Prompt**: When a custom workspace is bound to a session, every prompt immediately displays a clear workspace confirmation banner in the live progress message (`📁 Workspace: /path/to/project`).
 - **Interactive Keyboard & Autocompletion**: `/workspace` is registered for Telegram slash-command autocompletion and displays an interactive inline button menu when called without arguments, allowing one-tap project switching without typing.
 - **Security & Confinement**: Directory selection is strictly validated using path containment checks (`isWithin`) against `AGY_PROJECTS_ROOT` and the default workspace to prevent path traversal attacks (`../`). Leading slashes (e.g. `/scripts` or `/projets/scripts`) are cleanly resolved relative to authorized roots.
+
+### Per-Topic Persistent Defaults (`/topic`, `📌 Save for this Topic`)
+
+In Telegram forum supergroups, each topic can maintain its own persistent execution profile (`model` + Orchestrator planner/executor, `effort`, `mode`, and `verbose`) using a 3-tier resolution hierarchy:
+
+1. **Global defaults (`.env`)** — gateway-wide baseline.
+2. **Per-topic defaults (`topicDefaults` in `state.json`)** — persisted across `/new`, `/workspace`, `/compact`, and service restarts.
+3. **Active session overrides** — temporary per-conversation adjustments cleared on `/new`.
+
+- Use **📌 Save for this Topic** directly in `/model`, `/orchestrator`, `/mode`, `/effort`, `/verbose`, or `/savedefault` to pin settings to the active topic.
+- Use `/topic` inside any forum topic (including `General` when `TELEGRAM_ENABLE_TOPICS=1`) to inspect resolved settings with their source (`global`, `topic`, or `session`), save the current quartet, or reset back to global defaults.
 
 The full control panel is available from `/menu`. The persistent keyboard next
 to the input intentionally contains only `Model` and the current `Mode` button;

@@ -242,9 +242,13 @@ export async function runCompactionJob(
 
     // Phase 2: Automated Clean Reset preparation
     reporter?.setStage("🔄 <b>Compacting context:</b> preparing clean session reset...");
-    const preservedSettings = { ...session.settings };
-    const freshSettings = {
-      ...preservedSettings,
+    const preservedSessionSettings = {
+      ...session.settings,
+      continueSession: false,
+      newProject: false,
+    };
+    const rehydrationRunSettings = {
+      ...settings,
       continueSession: false,
       newProject: false,
     };
@@ -269,7 +273,7 @@ export async function runCompactionJob(
         rehydrationPrompt,
         null,
         {
-          ...freshSettings,
+          ...rehydrationRunSettings,
           signal: controller.signal,
           onEvent: (event: StreamEvent) => {
             const step = event.step_update as Record<string, unknown> | undefined;
@@ -331,7 +335,7 @@ export async function runCompactionJob(
     const initialTitle = summary.activeGoal;
 
     const lastRun = {
-      model: rehydrationResult.model || freshSettings.model || null,
+      model: rehydrationResult.model || settings.model || null,
       usage: rehydrationResult.usage,
       durationMs: rehydrationResult.durationMs,
       numTurns: rehydrationResult.numTurns,
@@ -342,7 +346,7 @@ export async function runCompactionJob(
 
     const afterTokensCount = rehydrationResult.activeInputTokens ?? rehydrationResult.usage?.input_tokens ?? rehydrationResult.usage?.total_tokens;
     const afterTokensStr = formatTokenCount(afterTokensCount);
-    const maxTokens = getActiveModels().find((m) => m.id === (rehydrationResult.model || freshSettings.model))?.maxContextWindow || 1_000_000;
+    const maxTokens = getActiveModels().find((m) => m.id === (rehydrationResult.model || settings.model))?.maxContextWindow || 1_000_000;
     const newPercentage = afterTokensCount ? Math.min(100, Math.round((afterTokensCount / maxTokens) * 100)) : undefined;
 
     // Atomic commit: reset previous session artifacts and activate new conversation
@@ -355,7 +359,7 @@ export async function runCompactionJob(
       conversationTitle: initialTitle,
       conversationStepCount: rehydrationResult.numTurns || 1,
       conversationLastModifiedAt: Date.now(),
-      settings: freshSettings,
+      settings: preservedSessionSettings,
       lastRun,
       usageTotals: rehydrationResult.usage,
       contextTokens: afterTokensStr || undefined,
@@ -372,7 +376,7 @@ export async function runCompactionJob(
       title: initialTitle,
       step_count: rehydrationResult.numTurns || 1,
       last_modified_time: Date.now(),
-      project_id: freshSettings.project || "default-cli-project",
+      project_id: settings.project || "default-cli-project",
       workspace_uris: `["file://${effectiveWorkspace}"]`,
     });
 
