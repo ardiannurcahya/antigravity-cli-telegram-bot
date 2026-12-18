@@ -252,6 +252,8 @@ system prefix.
 | `/mode MODE` | Set `plan` or `accept-edits` mode. |
 | `/sandbox` | Show the current sandbox status. |
 | `/sandbox on\|off` | Enable or disable sandbox when server policy permits it. |
+| `/verbose [detailed\|compact\|silent]` | Set progress verbosity (`silent` skips the initial startup bubble unless telemetry is `progress`). |
+| `/telemetry [inline\|message\|progress\|off]` | Set post-prompt telemetry display mode for the current session or topic. |
 | `/session` | Show active conversation and runtime settings. |
 | `/usage` | Check live models & quota limits from AGY interactive PTY. |
 | `/quota` | Alias for `/usage`. |
@@ -352,13 +354,13 @@ For software development workflows, `/workspace` enables scoping the working dir
 
 ### Per-Topic Persistent Defaults (`/topic`, `📌 Save for this Topic`)
 
-In Telegram forum supergroups, each topic can maintain its own persistent execution profile (`model` + Orchestrator planner/executor, `effort`, `mode`, and `verbose`) using a 3-tier resolution hierarchy:
+In Telegram forum supergroups, each topic can maintain its own persistent execution profile (`model` + Orchestrator planner/executor, `effort`, `mode`, `verbose`, and `telemetryPostPrompt`) using a 3-tier resolution hierarchy:
 
 1. **Global defaults (`.env`)** — gateway-wide baseline.
 2. **Per-topic defaults (`topicDefaults` in `state.json`)** — persisted across `/new`, `/workspace`, `/compact`, and service restarts.
 3. **Active session overrides** — temporary per-conversation adjustments cleared on `/new`.
 
-- Use **📌 Save for this Topic** directly in `/model`, `/orchestrator`, `/mode`, `/effort`, `/verbose`, or `/savedefault` to pin settings to the active topic.
+- Use **📌 Save for this Topic** directly in `/model`, `/orchestrator`, `/mode`, `/effort`, `/verbose`, `/telemetry`, or `/savedefault` to pin settings to the active topic.
 - Use `/topic` inside any forum topic (including `General` when `TELEGRAM_ENABLE_TOPICS=1`) to inspect resolved settings with their source (`global`, `topic`, or `session`), save the current quartet, or reset back to global defaults.
 
 The full control panel is available from `/menu`. The persistent keyboard next

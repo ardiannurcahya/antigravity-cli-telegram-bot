@@ -1,4 +1,4 @@
-import { isEffort, isMode, isVerbose, isMenuProfile } from "../config.js";
+import { isEffort, isMode, isVerbose, isMenuProfile, normalizeTelemetryPostPrompt } from "../config.js";
 import { getActiveModels, getModelMaxContext, modelLabel } from "../models.js";
 import { resolveEffectiveForumThreadId } from "./topic-namer.js";
 import type { AppContext } from "../context.js";
@@ -65,6 +65,7 @@ export function resolveSettingsWithSources(
     agent: config.agy.agent || null, project: config.agy.project || null, addDirs: [], continueSession: false,
     newProject: false, disableSlashCommands: false, jsonSchema: null, logFile: null, outputFormat: "stream-json",
     printTimeout: null, verbose: config.telegram.verbose || "detailed",
+    telemetryPostPrompt: normalizeTelemetryPostPrompt(config.telegram.telemetryPostPrompt || "message") || "message",
     workspace: null,
     sttProvider: config.stt?.provider ?? "none",
     sttWhisperModel: config.stt?.whisperModel ?? "base",
@@ -90,6 +91,7 @@ export function resolveSettingsWithSources(
     orchestratorExecutor: "global",
     mode: "global",
     verbose: "global",
+    telemetryPostPrompt: "global",
   };
 
   const resolveOrchestratorLayer = (
@@ -115,6 +117,7 @@ export function resolveSettingsWithSources(
   let orchestratorExecutor = defaultExecutor;
   let mode = defaults.mode;
   let verbose = defaults.verbose;
+  let telemetryPostPrompt = defaults.telemetryPostPrompt;
 
   // Tier 2: Per-topic defaults (state.json topicDefaults)
   const topic = context.state.topicDefaults?.(chatId) || {};
@@ -139,6 +142,13 @@ export function resolveSettingsWithSources(
   if (typeof topic.verbose === "string" && isVerbose(topic.verbose)) {
     verbose = topic.verbose;
     sources.verbose = "topic";
+  }
+  const topicTelemetry = typeof topic.telemetryPostPrompt === "string"
+    ? normalizeTelemetryPostPrompt(topic.telemetryPostPrompt)
+    : null;
+  if (topicTelemetry) {
+    telemetryPostPrompt = topicTelemetry;
+    sources.telemetryPostPrompt = "topic";
   }
 
   // Tier 3: Active session overrides (state.json sessions[chatId].settings)
@@ -165,6 +175,13 @@ export function resolveSettingsWithSources(
     verbose = stored.verbose;
     sources.verbose = "session";
   }
+  const sessionTelemetry = typeof stored.telemetryPostPrompt === "string"
+    ? normalizeTelemetryPostPrompt(stored.telemetryPostPrompt)
+    : null;
+  if (sessionTelemetry) {
+    telemetryPostPrompt = sessionTelemetry;
+    sources.telemetryPostPrompt = "session";
+  }
 
   const settings: SessionSettings = {
     model,
@@ -185,6 +202,7 @@ export function resolveSettingsWithSources(
     outputFormat: stored.outputFormat === "text" || stored.outputFormat === "json" || stored.outputFormat === "stream-json" ? stored.outputFormat : defaults.outputFormat,
     printTimeout: typeof stored.printTimeout === "string" && stored.printTimeout.trim() ? stored.printTimeout.trim() : null,
     verbose,
+    telemetryPostPrompt,
     workspace: typeof stored.workspace === "string" && stored.workspace.trim() ? stored.workspace.trim() : defaults.workspace,
     sttProvider: stored.sttProvider === "agy" || stored.sttProvider === "whisper-local" || stored.sttProvider === "gemini" || stored.sttProvider === "none" ? stored.sttProvider : defaults.sttProvider,
     sttWhisperModel: typeof stored.sttWhisperModel === "string" && stored.sttWhisperModel.trim() ? stored.sttWhisperModel.trim() : defaults.sttWhisperModel,

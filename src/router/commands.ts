@@ -1,6 +1,6 @@
 import type { AppContext } from "../context.js";
 import { controllerKey } from "../context.js";
-import { isEffort, isMode, isVerbose } from "../config.js";
+import { isEffort, isMode, isVerbose, normalizeTelemetryPostPrompt } from "../config.js";
 import { getActiveModels } from "../models.js";
 import { runAgyCommand } from "../agy-runner.js";
 import { createMainKeyboard } from "../keyboards.js";
@@ -24,6 +24,7 @@ import {
   outputFormatKeyboard,
   sandboxKeyboard,
   sttKeyboard,
+  telemetryKeyboard,
   ttsKeyboard,
   verboseKeyboard,
   workspaceKeyboard,
@@ -232,6 +233,25 @@ command("/verbose")(async ({ context, chatId, args }) => {
   }
   const settings = await updateSessionSettings(context, chatId, { verbose: target });
   await reply(context, chatId, `Verbose level set to ${target}.`, createMainKeyboard(settings));
+});
+
+command("/telemetry")(async ({ context, chatId, args }) => {
+  if (!args[0]) {
+    await reply(context, chatId, "Select post-prompt telemetry display mode:", telemetryKeyboard(context, chatId));
+    return;
+  }
+  const target = normalizeTelemetryPostPrompt(args[0]);
+  if (!target) {
+    await reply(
+      context,
+      chatId,
+      `Invalid telemetry mode: ${args[0]}. Choose: inline, message, progress, off.`,
+      telemetryKeyboard(context, chatId)
+    );
+    return;
+  }
+  const settings = await updateSessionSettings(context, chatId, { telemetryPostPrompt: target });
+  await reply(context, chatId, `Post-prompt telemetry set to ${target}.`, createMainKeyboard(settings));
 });
 
 command("/agent")(async ({ context, chatId, args }) => {

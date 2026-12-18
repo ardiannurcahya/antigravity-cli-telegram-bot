@@ -10,7 +10,7 @@ import type { ChatId, ResolvedSettingSources, SessionSettings, SettingSource, Us
 export function settingsText(settings: SessionSettings): string {
   return [
     `Model: ${formatModelDisplay(settings)}`, `Effort: ${settings.effort}`, `Mode: ${settings.mode}`,
-    `Verbose: ${settings.verbose || "detailed"}`, `Agent: ${settings.agent || "default"}`, `Project: ${settings.project || "default"}`,
+    `Verbose: ${settings.verbose || "detailed"}`, `Telemetry: ${settings.telemetryPostPrompt || "message"}`, `Agent: ${settings.agent || "default"}`, `Project: ${settings.project || "default"}`,
     `Sandbox: ${settings.sandbox ? "enabled" : "disabled"}`, `Output: ${settings.outputFormat}`,
     settings.workspace ? `Workspace: ${settings.workspace}` : null,
     `Add dirs: ${settings.addDirs?.length || 0}`, `Slash commands: ${settings.disableSlashCommands ? "disabled" : "enabled"}`,
@@ -50,6 +50,7 @@ export function topicProfileHtml(context: AppContext, chatId: ChatId): string {
     `• <b>Effort:</b> <code>${escapeHtml(settings.effort || "high")}</code> (${sources.effort})`,
     `• <b>Mode:</b> <code>${escapeHtml(settings.mode || "accept-edits")}</code> (${sources.mode})`,
     `• <b>Verbose:</b> <code>${escapeHtml(settings.verbose || "detailed")}</code> (${sources.verbose})`,
+    `• <b>Telemetry:</b> <code>${escapeHtml(settings.telemetryPostPrompt || "message")}</code> (${sources.telemetryPostPrompt})`,
   ];
   if (settings.workspace) {
     lines.push(`• <b>Workspace:</b> <code>${escapeHtml(settings.workspace)}</code>`);
@@ -69,7 +70,8 @@ export function sessionInfoHtml(context: AppContext, chatId: ChatId): string {
   const effortPin = sources.effort === "topic" ? " 📌" : "";
   const modePin = sources.mode === "topic" ? " 📌" : "";
   const verbosePin = sources.verbose === "topic" ? " 📌" : "";
-  const hasTopicPins = Boolean(modelPin || effortPin || modePin || verbosePin);
+  const telemetryPin = sources.telemetryPostPrompt === "topic" ? " 📌" : "";
+  const hasTopicPins = Boolean(modelPin || effortPin || modePin || verbosePin || telemetryPin);
 
   return [
     "✨ <b>New AGY conversation started.</b>\n",
@@ -77,6 +79,7 @@ export function sessionInfoHtml(context: AppContext, chatId: ChatId): string {
     `• <b>Effort:</b> <code>${escapeHtml(settings.effort || "high")}</code>${effortPin}`,
     `• <b>Mode:</b> <code>${escapeHtml(modeStr)}</code>${modePin}`,
     `• <b>Verbose:</b> <code>${escapeHtml(settings.verbose || "detailed")}</code>${verbosePin}`,
+    `• <b>Telemetry:</b> <code>${escapeHtml(settings.telemetryPostPrompt || "message")}</code>${telemetryPin}`,
     `• <b>Context Limit:</b> <code>${escapeHtml(contextStr)}</code>`,
     `• <b>Sandbox:</b> <code>${settings.sandbox ? "Enabled" : "Disabled"}</code>`,
     showAutoTopic ? `• <b>Auto-Topic:</b> <code>${settings.autoTopicRename ? "Enabled" : "Disabled"}</code>` : null,

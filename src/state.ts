@@ -86,6 +86,7 @@ export class StateStore {
         orchestratorExecutor,
         mode,
         verbose,
+        telemetryPostPrompt,
         ...restSettings
       } = existing.settings;
       if (!keepWorkspace) {
