@@ -1,9 +1,42 @@
-import type { AppContext } from "../context.js";
+import { controllerKey, type AppContext } from "../context.js";
 import { createMainKeyboard } from "../keyboards.js";
 import { settingsFor } from "../domain/settings.js";
 import { reply } from "../ui/reply.js";
+import { defaultSubagentPoller } from "./subagent-poller.js";
 import type { QueueJob } from "../queue.js";
 import type { ChatId } from "../types.js";
+
+export interface CancelChatTasksResult {
+  removed: number;
+  activeCancelled: boolean;
+  pendingCleared: boolean;
+}
+
+function abortControllerIfActive(controllers: Map<string, AbortController> | undefined, key: string): boolean {
+  const controller = controllers?.get(key);
+  if (!controller || controller.signal.aborted) return false;
+  controller.abort();
+  return true;
+}
+
+/**
+ * Cancels active/queued jobs, in-flight controllers, and pending confirmations for a chat/topic.
+ */
+export function cancelChatTasks(context: AppContext, chatId: ChatId): CancelChatTasksResult {
+  const chatKey = String(chatId);
+  const dangerousCleared = context.pendingDangerousCommands?.delete(chatKey) ?? false;
+  const cronCleared = context.pendingCronConfirmations?.delete(chatKey) ?? false;
+  const promptAborted = abortControllerIfActive(context.controllers, controllerKey("prompt", chatId));
+  const customAborted = abortControllerIfActive(context.controllers, controllerKey("custom", chatId));
+  const pollerAborted = abortControllerIfActive(context.controllers, controllerKey("subagent_poller", chatId));
+  const pollingCancelled = defaultSubagentPoller.cancelPolling(chatId);
+  const queueResult = context.queue?.cancelForChat(chatId) ?? { removed: 0, activeCancelled: false };
+  return {
+    removed: queueResult.removed,
+    activeCancelled: queueResult.activeCancelled || promptAborted || customAborted || pollerAborted || pollingCancelled,
+    pendingCleared: dangerousCleared || cronCleared,
+  };
+}
 
 export function enqueueJob(context: AppContext, chatId: ChatId, job: Partial<QueueJob>): void {
   const status = context.queue.statusForChat(chatId);

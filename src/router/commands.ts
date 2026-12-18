@@ -1,5 +1,4 @@
 import type { AppContext } from "../context.js";
-import { controllerKey } from "../context.js";
 import { isEffort, isMode, isVerbose, normalizeTelemetryPostPrompt } from "../config.js";
 import { getActiveModels } from "../models.js";
 import { runAgyCommand } from "../agy-runner.js";
@@ -29,10 +28,10 @@ import {
   verboseKeyboard,
   workspaceKeyboard,
 } from "../ui/inline-keyboards.js";
-import { orchestratorPanelHtml, sessionInfoHtml, sessionOptionUsage, sessionText, usageReport } from "../ui/messages.js";
+import { formatCancelFeedback, orchestratorPanelHtml, sessionInfoHtml, sessionOptionUsage, sessionText, usageReport } from "../ui/messages.js";
 import { cliOutput, showMain, showOrchestratorMenu, showResumeMenu } from "../ui/screens.js";
 import { reply, replyWithHtml } from "../ui/reply.js";
-import { enqueueJob } from "../usecases/enqueue.js";
+import { cancelChatTasks, enqueueJob } from "../usecases/enqueue.js";
 import { refreshModels, selectModel, updateOrchestratorSetting } from "../usecases/model-selection.js";
 import { persistDefaultSettings, showSaveDefaultScopePrompt } from "../usecases/default-settings.js";
 import { showTopicProfile } from "../usecases/topic-defaults.js";
@@ -624,13 +623,8 @@ command("/status")(async ({ context, chatId }) => {
 });
 
 command("/cancel", "/kill", "/stop")(async ({ context, chatId }) => {
-  context.pendingDangerousCommands.delete(String(chatId));
-  context.pendingCronConfirmations?.delete(String(chatId));
-  context.controllers.get(controllerKey("prompt", chatId))?.abort();
-  context.controllers.get(controllerKey("custom", chatId))?.abort();
-  context.controllers.get(controllerKey("subagent_poller", chatId))?.abort();
-  const result = context.queue.cancelForChat(chatId);
-  await reply(context, chatId, `⛔ Cancelled: ${result.removed} queued job(s) removed, active AGY process terminated.`, createMainKeyboard(settingsFor(context, chatId)));
+  const result = cancelChatTasks(context, chatId);
+  await reply(context, chatId, formatCancelFeedback(result), createMainKeyboard(settingsFor(context, chatId)));
 });
 
 command("/learn")(async ({ context, chatId, args }) => {

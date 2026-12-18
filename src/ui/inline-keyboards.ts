@@ -275,7 +275,7 @@ export function menuProfileKeyboard(currentProfile: import("../types.js").MenuPr
 export function mainInlineKeyboard(context?: AppContext, chatId?: ChatId): InlineKeyboardMarkup {
   const profile = context && chatId ? (settingsFor(context, chatId).menuProfile || "mixed") : "mixed";
   const profileBtn = button(`🔄 Profile: ${profileLabel(profile)} ▾`, "menu:profile");
-  const closeBtn = button("❌ Close", "action:cancel");
+  const closeBtn = button("❌ Close", "action:close");
 
   if (profile === "daily") {
     return {

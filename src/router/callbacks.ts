@@ -21,8 +21,8 @@ import {
   verboseKeyboard,
 } from "../ui/inline-keyboards.js";
 import { cliOutput, CLI_COMMANDS, showCliOption, showMain, showMenu, showResumeMenu, type CliCommand } from "../ui/screens.js";
-import { orchestratorPanelHtml, sessionInfoHtml } from "../ui/messages.js";
-import { enqueueJob } from "../usecases/enqueue.js";
+import { formatCancelFeedback, orchestratorPanelHtml, sessionInfoHtml } from "../ui/messages.js";
+import { cancelChatTasks, enqueueJob } from "../usecases/enqueue.js";
 import { runCustomAgy } from "../usecases/custom-agy.js";
 import { persistDefaultSettings } from "../usecases/default-settings.js";
 import { resetTopicDefaults, saveTopicDefaults } from "../usecases/topic-defaults.js";
@@ -119,10 +119,24 @@ export async function handleCallback(context: AppContext, callback: TelegramCall
       await context.telegram.editMessageText(chatId, messageId, sessionInfoHtml(context, chatId), { inline_keyboard: [[button("‹ Back to Menu", "menu:main")]] }, "HTML");
       return;
     }
-    case "cancel": {
-      const result = context.queue.cancelForChat(chatId);
+    case "close": {
       await context.state.setSession(chatId, { lastMenuMessageId: undefined, activeMenuScreen: undefined });
-      await context.telegram.editMessageText(chatId, messageId, `Cancelled: ${result.removed} queued, active=${result.activeCancelled ? "yes" : "no"}.`, { inline_keyboard: [] });
+      // TelegramClient.deleteMessage returns false on API failure while test doubles may throw.
+      let deleted = false;
+      try {
+        deleted = await context.telegram.deleteMessage(chatId, messageId);
+      } catch {
+        deleted = false;
+      }
+      if (!deleted) {
+        await context.telegram.editMessageText(chatId, messageId, "Menu closed.", { inline_keyboard: [] });
+      }
+      return;
+    }
+    case "cancel": {
+      const result = cancelChatTasks(context, chatId);
+      await context.state.setSession(chatId, { lastMenuMessageId: undefined, activeMenuScreen: undefined });
+      await context.telegram.editMessageText(chatId, messageId, formatCancelFeedback(result), { inline_keyboard: [] });
       return;
     }
     case "set":
