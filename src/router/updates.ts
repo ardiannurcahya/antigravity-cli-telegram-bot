@@ -6,11 +6,11 @@ import { controllerKey } from "../context.js";
 import { parseCommandArgs } from "../agy-runner.js";
 import { createMainKeyboard } from "../keyboards.js";
 import { effectiveWorkspaceFor, isTopicSession, settingsFor } from "../domain/settings.js";
-import { sessionInfoHtml } from "../ui/messages.js";
+import { formatCancelFeedback, sessionInfoHtml } from "../ui/messages.js";
 import { modelKeyboard } from "../ui/inline-keyboards.js";
 import { reply, replyWithHtml } from "../ui/reply.js";
 import { showMain, showResumeMenu } from "../ui/screens.js";
-import { enqueueJob } from "../usecases/enqueue.js";
+import { cancelChatTasks, enqueueJob } from "../usecases/enqueue.js";
 import { refreshModels } from "../usecases/model-selection.js";
 import { runCustomAgy } from "../usecases/custom-agy.js";
 import { cleanupSessionTempFiles } from "../usecases/session-cleanup.js";
@@ -372,14 +372,8 @@ export async function handleUpdate(context: AppContext, update: TelegramUpdate):
       return;
     }
     if (buttonText === "🛑 Stop" || buttonText === "🛑 Cancel" || buttonText === "Stop" || buttonText === "Cancel") {
-      context.pendingDangerousCommands?.delete(String(sessionKey));
-      context.pendingCronConfirmations?.delete(String(sessionKey));
-      context.controllers?.get(controllerKey("prompt", sessionKey))?.abort();
-      context.controllers?.get(controllerKey("custom", sessionKey))?.abort();
-      context.controllers?.get(controllerKey("subagent_poller", sessionKey))?.abort();
-      defaultSubagentPoller.cancelPolling(sessionKey);
-      const result = context.queue?.cancelForChat(sessionKey);
-      await reply(context, sessionKey, `⛔ Cancelled: ${result?.removed || 0} queued job(s) removed, active AGY process terminated.`, createMainKeyboard(settingsFor(context, sessionKey)));
+      const result = cancelChatTasks(context, sessionKey);
+      await reply(context, sessionKey, formatCancelFeedback(result), createMainKeyboard(settingsFor(context, sessionKey)));
       return;
     }
     if (buttonText === "🤖 Model") {

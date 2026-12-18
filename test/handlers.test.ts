@@ -8,6 +8,8 @@ import { handleCallback } from "../src/router/callbacks.js";
 import { handleUpdate } from "../src/router/updates.js";
 import { authorizedUser } from "../src/router/auth.js";
 import { settingsFor } from "../src/domain/settings.js";
+import { mainInlineKeyboard } from "../src/ui/inline-keyboards.js";
+import { formatCancelFeedback } from "../src/ui/messages.js";
 import { ORIGINAL_COMMANDS } from "./helpers/original-commands.js";
 
 test("auth: privateOnly + user/chat allowlist matrix", () => {
@@ -238,7 +240,7 @@ test("callbacks: toggle, action:new, action:cancel, resume validation, menu rout
     assert.match(String(harness.telegram.editedTexts().at(-1)), /^✨ <b>New AGY conversation started\.<\/b>/);
 
     await handleCallback(ctx, callbackUpdate("action:cancel"));
-    assert.equal(harness.telegram.editedTexts().at(-1), "Cancelled: 0 queued, active=no.");
+    assert.equal(harness.telegram.editedTexts().at(-1), "ℹ️ No active task to stop.");
 
     await handleCallback(ctx, callbackUpdate("resume:use:not-a-uuid"));
     assert.equal(harness.telegram.editedTexts().at(-1), "Selected conversation ID is not a valid UUID.");
@@ -405,13 +407,13 @@ test("/cancel and /stop abort in-flight controllers and clear pending dangerous 
 
     assert.equal(controller.signal.aborted, true);
     assert.equal(ctx.pendingDangerousCommands.has("777"), false);
-    assert.equal(harness.telegram.sentTexts().at(-1), "⛔ Cancelled: 0 queued job(s) removed, active AGY process terminated.");
+    assert.equal(harness.telegram.sentTexts().at(-1), "⛔ Active task stopped.");
 
     const promptController = new AbortController();
     ctx.controllers.set(`prompt:${777}`, promptController);
     await handleUpdate(ctx, textUpdate(777, "🛑 Stop"));
     assert.equal(promptController.signal.aborted, true);
-    assert.equal(harness.telegram.sentTexts().at(-1), "⛔ Cancelled: 0 queued job(s) removed, active AGY process terminated.");
+    assert.equal(harness.telegram.sentTexts().at(-1), "⛔ Active task stopped.");
   } finally {
     harness.cleanup();
   }
@@ -902,6 +904,99 @@ test("handleUpdate prepends quoted and replied message context to prompt", async
     } finally {
       harness6.cleanup();
     }
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test("mainInlineKeyboard binds ❌ Close to action:close across all profiles", async () => {
+  const harness = createHarness();
+  const ctx = asAppContext(harness);
+  try {
+    for (const profile of ["mixed", "daily", "dev"] as const) {
+      await ctx.state.setSession(777, { settings: { menuProfile: profile } });
+      const markup = mainInlineKeyboard(ctx, 777);
+      const flatButtons = markup.inline_keyboard.flat();
+      const closeButton = flatButtons.find((btn) => btn.text === "❌ Close");
+      assert.ok(closeButton, `❌ Close button must exist in ${profile} profile`);
+      assert.equal(closeButton.callback_data, "action:close");
+      assert.equal(flatButtons.some((btn) => btn.callback_data === "action:cancel"), false);
+    }
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test("action:close deletes menu without cancelling tasks and falls back to Menu closed. on failure", async () => {
+  const harness = createHarness();
+  const ctx = asAppContext(harness);
+  try {
+    const promptController = new AbortController();
+    ctx.controllers.set(`prompt:${777}`, promptController);
+    let cancelCalled = 0;
+    const origCancelForChat = ctx.queue.cancelForChat.bind(ctx.queue);
+    ctx.queue.cancelForChat = (chatId) => {
+      cancelCalled += 1;
+      return origCancelForChat(chatId);
+    };
+    await ctx.state.setSession(777, { lastMenuMessageId: 42, activeMenuScreen: "main" });
+
+    // 1. Happy path: deleteMessage succeeds
+    await handleCallback(ctx, callbackUpdate("action:close"));
+    assert.equal(cancelCalled, 0, "action:close must never cancel queue tasks");
+    assert.equal(promptController.signal.aborted, false, "action:close must not abort active controllers");
+    assert.equal(ctx.state.session(777)?.lastMenuMessageId, undefined);
+    assert.equal(ctx.state.session(777)?.activeMenuScreen, undefined);
+    assert.equal(harness.telegram.calls.filter((c) => c.method === "deleteMessage").length, 1);
+    harness.telegram.assertNeverCalled("editMessageText");
+
+    // 2. Fallback when deleteMessage returns false (real TelegramClient behavior)
+    await ctx.state.setSession(777, { lastMenuMessageId: 43, activeMenuScreen: "models" });
+    const origDelete = ctx.telegram.deleteMessage.bind(ctx.telegram);
+    ctx.telegram.deleteMessage = async () => false;
+    await handleCallback(ctx, callbackUpdate("action:close"));
+    assert.equal(harness.telegram.editedTexts().at(-1), "Menu closed.");
+    assert.equal(ctx.state.session(777)?.lastMenuMessageId, undefined);
+    assert.equal(ctx.state.session(777)?.activeMenuScreen, undefined);
+
+    // 3. Fallback when deleteMessage throws (fake/network error behavior)
+    ctx.telegram.deleteMessage = origDelete;
+    harness.telegram.failNext("deleteMessage", new Error("message can't be deleted"));
+    await handleCallback(ctx, callbackUpdate("action:close"));
+    assert.equal(harness.telegram.editedTexts().at(-1), "Menu closed.");
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test("formatCancelFeedback and /cancel report state-aware stop messages", async () => {
+  assert.equal(formatCancelFeedback({ removed: 0, activeCancelled: false }), "ℹ️ No active task to stop.");
+  assert.equal(formatCancelFeedback({ removed: 0, activeCancelled: true }), "⛔ Active task stopped.");
+  assert.equal(formatCancelFeedback({ removed: 2, activeCancelled: true }), "⛔ Active task stopped and 2 queued task(s) cleared.");
+  assert.equal(formatCancelFeedback({ removed: 3, activeCancelled: false }), "⛔ 3 queued task(s) cleared.");
+  assert.equal(formatCancelFeedback({ removed: 0, activeCancelled: false, pendingCleared: true }), "⛔ Pending confirmation cancelled.");
+
+  const harness = createHarness();
+  const ctx = asAppContext(harness);
+  try {
+    // Idle /cancel
+    await handleCommand(ctx, textUpdate(777, "").message!, "/cancel", []);
+    assert.equal(harness.telegram.sentTexts().at(-1), "ℹ️ No active task to stop.");
+
+    // Pending confirmation only
+    ctx.pendingDangerousCommands.set("777", ["update"]);
+    await handleCommand(ctx, textUpdate(777, "").message!, "/cancel", []);
+    assert.equal(harness.telegram.sentTexts().at(-1), "⛔ Pending confirmation cancelled.");
+
+    // Queued only
+    ctx.queue.cancelForChat = () => ({ removed: 2, activeCancelled: false });
+    await handleUpdate(ctx, textUpdate(777, "🛑 Stop"));
+    assert.equal(harness.telegram.sentTexts().at(-1), "⛔ 2 queued task(s) cleared.");
+
+    // Active + queued via action:cancel
+    ctx.queue.cancelForChat = () => ({ removed: 1, activeCancelled: true });
+    await handleCallback(ctx, callbackUpdate("action:cancel"));
+    assert.equal(harness.telegram.editedTexts().at(-1), "⛔ Active task stopped and 1 queued task(s) cleared.");
   } finally {
     harness.cleanup();
   }

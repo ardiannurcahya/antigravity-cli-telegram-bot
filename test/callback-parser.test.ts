@@ -34,6 +34,7 @@ test("callback parser decodes every wire format the keyboards emit", () => {
   assert.deepEqual(parseCallbackAction("action:savetopic:telemetry"), { kind: "savetopic", scope: "telemetry" });
   assert.deepEqual(parseCallbackAction("action:update_bot"), { kind: "update-bot" });
   assert.deepEqual(parseCallbackAction("action:new"), { kind: "new-session" });
+  assert.deepEqual(parseCallbackAction("action:close"), { kind: "close" });
   assert.deepEqual(parseCallbackAction("action:cancel"), { kind: "cancel" });
   assert.deepEqual(parseCallbackAction("cli:version"), { kind: "cli", command: "version" });
   assert.deepEqual(parseCallbackAction("toggle:disable-slash"), { kind: "toggle", option: "disable-slash" });
@@ -85,6 +86,7 @@ test("callback parser/serializer round-trips without loss", () => {
     "action:savetopic:telemetry",
     "action:update_bot",
     "action:new",
+    "action:close",
     "action:cancel",
     "cli:update",
     "toggle:continue",

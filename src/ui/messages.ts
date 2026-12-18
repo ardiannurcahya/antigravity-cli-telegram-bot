@@ -152,3 +152,26 @@ export function sessionOptionUsage(option: string): string {
     `/continue on|off`, `/new-project on|off`, `/disable-slash-commands on|off`,
   ].find((line) => line.startsWith(`/${option} `)) || `Usage: /${option} VALUE`;
 }
+
+/**
+ * Formats user-facing cancellation/stop feedback based on what was actually stopped.
+ */
+export function formatCancelFeedback(result: {
+  removed: number;
+  activeCancelled: boolean;
+  pendingCleared?: boolean;
+}): string {
+  if (result.activeCancelled && result.removed > 0) {
+    return `⛔ Active task stopped and ${result.removed} queued task(s) cleared.`;
+  }
+  if (result.activeCancelled) {
+    return "⛔ Active task stopped.";
+  }
+  if (result.removed > 0) {
+    return `⛔ ${result.removed} queued task(s) cleared.`;
+  }
+  if (result.pendingCleared) {
+    return "⛔ Pending confirmation cancelled.";
+  }
+  return "ℹ️ No active task to stop.";
+}
