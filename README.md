@@ -312,7 +312,7 @@ interactive 4-axis configuration panel:
 
 - **Planner family**: `Gemini 4 Neon`, `Gemini 4 Carbon`, `Gemini 4 Argon`, or `Claude Opus`.
 - **Planner effort**: supported effort variants for the selected planner family.
-- **Executor family**: `Gemini 4 Hydrogen` or `Claude Sonnet`.
+- **Executor family**: `Gemini 4 Hydrogen`, `Gemini Helium`, or `Claude Sonnet`.
 - **Executor effort**: supported effort variants for the selected executor family.
 
 Planner and executor families are derived from the live `agy models` output and
@@ -568,6 +568,7 @@ The built-in model allowlist currently includes:
 
 - **Gemini 4 Neon**: `gemini-4-neon-xhigh`, `gemini-4-neon-high`, `gemini-4-neon-medium`, `gemini-4-neon-low`
 - **Gemini 4 Carbon**: `gemini-4-carbon-high`, `gemini-4-carbon-medium`, `gemini-4-carbon-low`
+- **Gemini Helium**: `gemini-helium-xhigh`, `gemini-helium-high`, `gemini-helium-medium`, `gemini-helium-low`
 - **Gemini 4 Hydrogen**: `gemini-4-hydrogen-xhigh`, `gemini-4-hydrogen-high`, `gemini-4-hydrogen-medium`, `gemini-4-hydrogen-low`
 - **Orchestrator**: `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator`, `gemini-pro-orchestrator-argon`
 - **Claude Opus 5.5**: `claude-opus-5-5-high`, `claude-opus-5-5-medium`, `claude-opus-5-5-low`

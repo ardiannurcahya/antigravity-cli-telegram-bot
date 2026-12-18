@@ -82,6 +82,10 @@ test("DEFAULT_MODELS contains supported Gemini, Claude, and Orchestrator models 
   assert.ok(ids.includes("gemini-4-carbon-high"));
   assert.ok(ids.includes("gemini-4-carbon-medium"));
   assert.ok(ids.includes("gemini-4-carbon-low"));
+  assert.ok(ids.includes("gemini-helium-xhigh"));
+  assert.ok(ids.includes("gemini-helium-high"));
+  assert.ok(ids.includes("gemini-helium-medium"));
+  assert.ok(ids.includes("gemini-helium-low"));
   assert.ok(ids.includes("gemini-4-hydrogen-xhigh"));
   assert.ok(ids.includes("gemini-4-hydrogen-high"));
   assert.ok(ids.includes("gemini-4-hydrogen-medium"));
@@ -95,7 +99,7 @@ test("DEFAULT_MODELS contains supported Gemini, Claude, and Orchestrator models 
   assert.ok(ids.includes("claude-sonnet-5-5-high"));
   assert.ok(ids.includes("claude-sonnet-5-5-medium"));
   assert.ok(ids.includes("claude-sonnet-5-5-low"));
-  assert.equal(ids.length, 20);
+  assert.equal(ids.length, 24);
 });
 
 test("loads default STT provider as none and TTS mode as off", () => {
