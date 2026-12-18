@@ -10,7 +10,9 @@ import {
   button,
   cliOptionsKeyboard,
   cliToolsKeyboard,
+  effortKeyboard,
   menuProfileKeyboard,
+  modeKeyboard,
   modeSandboxKeyboard,
   orchestratorKeyboard,
   sttKeyboard,
@@ -277,12 +279,20 @@ async function applySettingChange(context: AppContext, chatId: import("../types.
   }
   if (key === "effort" && isEffort(value)) {
     await updateSessionSettings(context, chatId, { effort: value });
-    await showMain(context, chatId, messageId);
+    if (isTopicSession(context, chatId)) {
+      await context.telegram.editMessageText(chatId, messageId, `Effort set to ${value}.`, effortKeyboard(context, chatId));
+    } else {
+      await showMain(context, chatId, messageId);
+    }
     return;
   }
   if (key === "mode" && isMode(value)) {
     await updateSessionSettings(context, chatId, { mode: value });
-    await showMain(context, chatId, messageId);
+    if (isTopicSession(context, chatId)) {
+      await context.telegram.editMessageText(chatId, messageId, `Mode set to ${value}.`, modeKeyboard(context, chatId));
+    } else {
+      await showMain(context, chatId, messageId);
+    }
     return;
   }
   if (key === "sandbox" && ["on", "off"].includes(value) && (value === "on" || context.config.agy.allowSandboxDisable || !context.config.agy.sandbox)) {

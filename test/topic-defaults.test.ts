@@ -358,3 +358,57 @@ test("13. /savedefault in topic prompts 2-button choice, surgical save works, an
     harness.cleanup();
   }
 });
+
+test("14. set:effort and set:mode stay on submenu in topics for 1-tap save, and return to main menu in DMs", async () => {
+  const harness = createHarness({
+    AGY_EFFORT: "high",
+    AGY_MODE: "accept-edits",
+    TELEGRAM_PRIVATE_ONLY: "false",
+    TELEGRAM_ENABLE_TOPICS: "1",
+  });
+  const ctx = asAppContext(harness);
+  const topicKey = "-100123456:33";
+
+  try {
+    // In a forum topic, set:effort stays on effortKeyboard so user can tap Save for this Topic directly
+    await handleCallback(ctx, topicCallback("set:effort:low", -100123456, 33));
+    assert.equal(settingsFor(ctx, topicKey).effort, "low");
+    const effortPayload = harness.telegram.lastPayload("editMessageText");
+    assert.equal(effortPayload?.text, "Effort set to low.");
+    const effortMarkup = JSON.stringify(effortPayload?.reply_markup);
+    assert.match(effortMarkup, /✅ low/);
+    assert.match(effortMarkup, /action:savetopic:effort/);
+
+    // Follow-up tap on Save for this Topic immediately persists effort
+    await handleCallback(ctx, topicCallback("action:savetopic:effort", -100123456, 33));
+    assert.equal(ctx.state.topicDefaults(topicKey)?.effort, "low");
+
+    // In a forum topic, set:mode stays on modeKeyboard so user can tap Save for this Topic directly
+    await handleCallback(ctx, topicCallback("set:mode:plan", -100123456, 33));
+    assert.equal(settingsFor(ctx, topicKey).mode, "plan");
+    const modePayload = harness.telegram.lastPayload("editMessageText");
+    assert.equal(modePayload?.text, "Mode set to plan.");
+    const modeMarkup = JSON.stringify(modePayload?.reply_markup);
+    assert.match(modeMarkup, /✅ plan/);
+    assert.match(modeMarkup, /action:savetopic:mode/);
+
+    // Follow-up tap on Save for this Topic immediately persists mode
+    await handleCallback(ctx, topicCallback("action:savetopic:mode", -100123456, 33));
+    assert.equal(ctx.state.topicDefaults(topicKey)?.mode, "plan");
+
+    // In a DM (non-topic chat), set:effort and set:mode still return to main menu
+    await handleCallback(ctx, callbackUpdate("set:effort:low", 777, 50));
+    assert.equal(settingsFor(ctx, "777").effort, "low");
+    const dmEffortMarkup = JSON.stringify(harness.telegram.lastPayload("editMessageText")?.reply_markup);
+    assert.doesNotMatch(dmEffortMarkup, /action:savetopic:effort/);
+    assert.match(dmEffortMarkup, /menu:models/);
+
+    await handleCallback(ctx, callbackUpdate("set:mode:plan", 777, 51));
+    assert.equal(settingsFor(ctx, "777").mode, "plan");
+    const dmModeMarkup = JSON.stringify(harness.telegram.lastPayload("editMessageText")?.reply_markup);
+    assert.doesNotMatch(dmModeMarkup, /action:savetopic:mode/);
+    assert.match(dmModeMarkup, /menu:models/);
+  } finally {
+    harness.cleanup();
+  }
+});
