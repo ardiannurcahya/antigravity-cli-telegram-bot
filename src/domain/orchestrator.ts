@@ -33,6 +33,7 @@ const PLANNER_PATTERNS: readonly RegExp[] = [
 
 const EXECUTOR_PATTERNS: readonly RegExp[] = [
   /^gemini-4-hydrogen$/i,
+  /^gemini-helium$/i,
   /^claude-sonnet/i,
 ];
 
@@ -53,7 +54,7 @@ export function splitModelEffort(
 }
 
 export function shortFamilyName(displayName: string): string {
-  return displayName.replace(/^(?:Gemini\s+4|Claude)\s+/i, "").trim() || displayName;
+  return displayName.replace(/^(?:Gemini(?:\s+4)?|Claude)\s+/i, "").trim() || displayName;
 }
 
 export function formatEffortLabel(effort: OrchestratorEffort): string {

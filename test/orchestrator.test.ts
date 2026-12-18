@@ -218,3 +218,68 @@ test("/orchestrator and /model orchestrator commands validate and enforce AGY_AL
     harness.cleanup();
   }
 });
+
+test("supports Gemini Helium in executor picker while keeping Gemini 4 Neon in planner", async () => {
+  const sampleOutput = [
+    "gemini-4-neon-high            Gemini 4 Neon (High)",
+    "gemini-4-neon-medium          Gemini 4 Neon (Medium)",
+    "gemini-helium-low             Gemini Helium (Low)",
+    "gemini-helium-medium          Gemini Helium (Medium)",
+    "gemini-helium-high            Gemini Helium (High)",
+    "gemini-helium-xhigh           Gemini Helium (XHigh)",
+    "gemini-4-hydrogen-high        Gemini 4 Hydrogen (High)",
+    "claude-sonnet-5-5-high        Claude Sonnet 5.5 (High)",
+    "gemini-pro-orchestrator-neon  Orchestrator (Neon)",
+  ].join("\n");
+
+  const parsed = parseAgyModelsOutput(sampleOutput);
+  const planners = getOrchestratorFamilies(parsed, "planner");
+  assert.deepEqual(planners.map((f) => f.familyId), ["gemini-4-neon"]);
+  assert.equal(planners.some((f) => f.familyId === "gemini-helium"), false);
+
+  const executors = getOrchestratorFamilies(parsed, "executor");
+  assert.deepEqual(executors.map((f) => f.familyId), [
+    "gemini-4-hydrogen",
+    "gemini-helium",
+    "claude-sonnet-5-5",
+  ]);
+  const heliumFamily = executors.find((f) => f.familyId === "gemini-helium");
+  assert.ok(heliumFamily);
+  assert.equal(heliumFamily.shortName, "Helium");
+  assert.deepEqual(heliumFamily.variants.map((v) => v.effort), ["low", "medium", "high", "xhigh"]);
+
+  const harness = createHarness();
+  const ctx = asAppContext(harness);
+  setActiveModels(parsed);
+  try {
+    await handleCallback(ctx, callbackUpdate("set:model:gemini-pro-orchestrator-neon"));
+    await handleCallback(ctx, callbackUpdate("set:orch:pf:gemini-4-neon"));
+    await handleCallback(ctx, callbackUpdate("set:orch:ef:gemini-helium"));
+    await handleCallback(ctx, callbackUpdate("set:orch:ee:medium"));
+
+    const current = settingsFor(ctx, 777);
+    assert.equal(current.orchestratorPlanner, "gemini-4-neon-high");
+    assert.equal(current.orchestratorExecutor, "gemini-helium-medium");
+    assert.equal(formatModelDisplay(current), "Orchestrator (Neon High → Helium Medium)");
+
+    const orchArgs = buildArgs(ctx.config.agy, "test", null, current);
+    const settingsIdx = orchArgs.indexOf("--settings");
+    assert.ok(settingsIdx >= 0);
+    assert.deepEqual(JSON.parse(orchArgs[settingsIdx + 1]), {
+      orchestrator: {
+        planner: "Gemini 4 Neon (High)",
+        executor: "Gemini Helium (Medium)",
+      },
+    });
+
+    const kb = orchestratorKeyboard(ctx, 777);
+    const labels = kb.inline_keyboard.flat().map((b) => b.text);
+    assert.ok(labels.includes("⚡ ✅ Helium"), "Executor row must show selected ⚡ ✅ Helium");
+    for (const btn of kb.inline_keyboard.flat()) {
+      assert.ok(Buffer.byteLength(btn.callback_data, "utf8") <= 64);
+    }
+  } finally {
+    setActiveModels([...DEFAULT_MODELS]);
+    harness.cleanup();
+  }
+});
