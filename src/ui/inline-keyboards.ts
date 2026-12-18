@@ -16,11 +16,22 @@ export function button(text: string, callback_data: string): { text: string; cal
 
 export function backKeyboard(): InlineKeyboardMarkup { return { inline_keyboard: [[button("‹ Back", "menu:main")]] }; }
 
-export function contextActionsKeyboard(): InlineKeyboardMarkup {
+export function contextActionsKeyboard(autoCompactEnabled = false): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [button("🗜️ Compact Context", "action:compact"), button("🔄 Refresh", "action:context")],
       [button("🔀 Fork Session", "action:fork"), button("⏪ Rewind 1 Turn", "action:rewind")],
+      [button(`🗜️ Auto-Compact: ${autoCompactEnabled ? "On" : "Off"}`, "toggle:autocompact:context")],
+    ],
+  };
+}
+
+export function autoCompactKeyboard(context: AppContext, chatId: ChatId): InlineKeyboardMarkup {
+  const enabled = Boolean(settingsFor(context, chatId).autoCompact);
+  return {
+    inline_keyboard: [
+      [button(enabled ? "⏸️ Disable Auto-Compact" : "▶️ Enable Auto-Compact", "toggle:autocompact")],
+      [button("‹ Back", "menu:main")],
     ],
   };
 }

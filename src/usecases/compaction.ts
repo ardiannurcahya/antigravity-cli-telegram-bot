@@ -1,6 +1,6 @@
 import type { AppContext } from "../context.js";
 import type { QueueJob } from "../queue.js";
-import type { AgyResult, ChatId, StreamEvent } from "../types.js";
+import type { AgyResult, ChatId, SessionSettings, SessionState, StreamEvent } from "../types.js";
 import { settingsFor } from "../domain/settings.js";
 import { formatTokenCount } from "../domain/usage-math.js";
 import { formatStepUpdate, runAgy } from "../agy-runner.js";
@@ -110,6 +110,44 @@ export function extractCompactionSummary(snapshotText: string): CompactionSummar
   };
 }
 
+export const AUTO_COMPACT_FAILURE_ALERT_THRESHOLD = 3;
+export const AUTO_COMPACT_FAILURE_ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+async function recordSilentCompactionFailure(
+  context: AppContext,
+  job: QueueJob,
+  originalSession: SessionState,
+  settings: SessionSettings,
+  reason: string
+): Promise<void> {
+  const now = Date.now();
+  const nextFailures = (originalSession.consecutiveAutoCompactFailures ?? 0) + 1;
+  const lastNotifiedAt = originalSession.autoCompactFailureNotifiedAt;
+  const shouldNotify =
+    nextFailures >= AUTO_COMPACT_FAILURE_ALERT_THRESHOLD &&
+    (!lastNotifiedAt || now - lastNotifiedAt >= AUTO_COMPACT_FAILURE_ALERT_COOLDOWN_MS);
+
+  await context.state.setSession(job.chatId, {
+    ...originalSession,
+    lastAutoCompactFailedAt: now,
+    consecutiveAutoCompactFailures: nextFailures,
+    autoCompactFailureNotifiedAt: shouldNotify ? now : lastNotifiedAt,
+  });
+
+  console.warn(
+    `[AutoCompact] Compaction failed for chat=${String(job.chatId)} trigger=${job.autoCompactTrigger || "threshold"} consecutiveFailures=${nextFailures}: ${reason}`
+  );
+
+  if (shouldNotify) {
+    await reply(
+      context,
+      job.chatId,
+      "⚠️ Auto-compaction failed 3 times in a row (session kept intact). You can run /compact manually or check server logs.",
+      createMainKeyboard(settings)
+    ).catch(() => undefined);
+  }
+}
+
 /**
  * Executes orchestrator-level 3-phase context compaction:
  * 1. Handover Snapshot Synthesis (in-session extraction)
@@ -122,14 +160,17 @@ export async function runCompactionJob(
   controller: AbortController,
   isCancelled: () => boolean
 ): Promise<void> {
+  const isSilent = Boolean(job.silent);
   const session = context.state.session(job.chatId);
   if (!session?.conversationId) {
-    await reply(
-      context,
-      job.chatId,
-      "No active AGY conversation to compact. Start or resume a conversation first.",
-      createMainKeyboard(settingsFor(context, job.chatId))
-    );
+    if (!isSilent) {
+      await reply(
+        context,
+        job.chatId,
+        "No active AGY conversation to compact. Start or resume a conversation first.",
+        createMainKeyboard(settingsFor(context, job.chatId))
+      );
+    }
     return;
   }
 
@@ -147,15 +188,17 @@ export async function runCompactionJob(
     : { ...context.config.agy, workspace: effectiveWorkspace };
 
   try {
-    await context.telegram.sendChatAction(job.chatId);
-    progressMessage = await context.telegram.sendMessage(
-      job.chatId,
-      "⏳ <b>Compacting context:</b> generating task snapshot...",
-      undefined,
-      "HTML"
-    );
-    reporter = createCompactionProgressReporter(context, job.chatId, progressMessage);
-    reporter.setStage("⏳ <b>Compacting context:</b> generating task snapshot...");
+    if (!isSilent) {
+      await context.telegram.sendChatAction(job.chatId);
+      progressMessage = await context.telegram.sendMessage(
+        job.chatId,
+        "⏳ <b>Compacting context:</b> generating task snapshot...",
+        undefined,
+        "HTML"
+      );
+      reporter = createCompactionProgressReporter(context, job.chatId, progressMessage);
+      reporter.setStage("⏳ <b>Compacting context:</b> generating task snapshot...");
+    }
 
     // Phase 1: Handover Snapshot Synthesis
     const focusArea = job.prompt?.trim();
@@ -165,9 +208,9 @@ export async function runCompactionJob(
       focusArea ? `Focus area requested: ${focusArea}` : "",
       "",
       "Format exactly as follows:",
-      "Goal: <One clear sentence stating the primary objective>",
-      "• Status: <1-2 concise bullet points on what was accomplished and key decisions>",
-      "• Next: <1-2 concise bullet points on pending next steps>",
+      "Goal: <One clear sentence stating the primary objective or active domain>",
+      "• Status: <1-2 concise bullet points on what was accomplished, key decisions, and open threads>",
+      "• Next: <1-2 concise bullet points on pending follow-ups and next steps>",
       "",
       "Discard historical intermediate tool outputs and debugging logs.",
     ].filter(Boolean).join("\n");
@@ -191,11 +234,16 @@ export async function runCompactionJob(
     } catch (error) {
       reporter?.stop();
       if (isCancelled() || controller.signal.aborted) {
+        await context.state.setSession(job.chatId, originalSession);
         if (progressMessage) await context.telegram.deleteMessage(job.chatId, progressMessage.message_id).catch(() => undefined);
         return;
       }
-      // Fail-safe abort: preserve existing session intact
       const errorMsg = (error as Error).message;
+      if (isSilent) {
+        await recordSilentCompactionFailure(context, job, originalSession, settings, errorMsg);
+        return;
+      }
+      // Fail-safe abort: preserve existing session intact
       if (progressMessage) {
         await context.telegram.editMessageText(
           job.chatId,
@@ -217,6 +265,7 @@ export async function runCompactionJob(
 
     if (isCancelled() || controller.signal.aborted) {
       reporter?.stop();
+      await context.state.setSession(job.chatId, originalSession);
       if (progressMessage) await context.telegram.deleteMessage(job.chatId, progressMessage.message_id).catch(() => undefined);
       return;
     }
@@ -224,6 +273,10 @@ export async function runCompactionJob(
     const snapshotText = snapshotResult.text?.trim();
     if (!snapshotText) {
       reporter?.stop();
+      if (isSilent) {
+        await recordSilentCompactionFailure(context, job, originalSession, settings, "model returned an empty snapshot");
+        return;
+      }
       if (progressMessage) {
         await context.telegram.editMessageText(
           job.chatId,
@@ -284,9 +337,18 @@ export async function runCompactionJob(
       );
     } catch (error) {
       reporter?.stop();
+      if (isCancelled() || controller.signal.aborted) {
+        await context.state.setSession(job.chatId, originalSession);
+        if (progressMessage) await context.telegram.deleteMessage(job.chatId, progressMessage.message_id).catch(() => undefined);
+        return;
+      }
+      const errorMsg = (error as Error).message;
+      if (isSilent) {
+        await recordSilentCompactionFailure(context, job, originalSession, settings, errorMsg);
+        return;
+      }
       // Rollback to original session in case of re-hydration failure
       await context.state.setSession(job.chatId, originalSession);
-      const errorMsg = (error as Error).message;
       if (progressMessage) {
         await context.telegram.editMessageText(
           job.chatId,
@@ -317,6 +379,16 @@ export async function runCompactionJob(
 
     const newConvId = rehydrationResult.conversationId;
     if (!newConvId) {
+      if (isSilent) {
+        await recordSilentCompactionFailure(
+          context,
+          job,
+          originalSession,
+          settings,
+          "re-hydration did not return a valid conversation ID"
+        );
+        return;
+      }
       // Abort and rollback if no conversation ID was generated
       await context.state.setSession(job.chatId, originalSession);
       if (progressMessage) {
@@ -366,6 +438,12 @@ export async function runCompactionJob(
       contextPercentage: newPercentage,
       lastMenuMessageId: previousMenuMessageId,
       activeMenuScreen: previousMenuScreen,
+      lastAutoCompactedAt: Date.now(),
+      lastAutoCompactConvId: newConvId,
+      lastAutoCompactFailedAt: undefined,
+      turnsSinceLastAutoCompact: 0,
+      consecutiveAutoCompactFailures: 0,
+      autoCompactFailureNotifiedAt: undefined,
       updatedAt: new Date().toISOString(),
     });
     await refreshActiveMenu(context, job.chatId);
@@ -379,6 +457,13 @@ export async function runCompactionJob(
       project_id: settings.project || "default-cli-project",
       workspace_uris: `["file://${effectiveWorkspace}"]`,
     });
+
+    if (isSilent) {
+      console.info(
+        `[AutoCompact] Compacted chat=${String(job.chatId)} trigger=${job.autoCompactTrigger || "threshold"} newConvId=${newConvId}`
+      );
+      return;
+    }
 
     const reductionText = beforeTokens && afterTokensStr ? `from ~${beforeTokens} to ${afterTokensStr} tokens` : "";
     const bulletSection = summary.bulletPoints.map((b) => `• <i>${escapeHtml(b)}</i>`).join("\n");
@@ -412,8 +497,17 @@ export async function runCompactionJob(
       ).catch(() => undefined);
     }
   } catch (error) {
-    await context.state.setSession(job.chatId, originalSession);
+    if (isCancelled() || controller.signal.aborted) {
+      await context.state.setSession(job.chatId, originalSession);
+      if (progressMessage) await context.telegram.deleteMessage(job.chatId, progressMessage.message_id).catch(() => undefined);
+      return;
+    }
     const errorMsg = (error as Error).message;
+    if (isSilent) {
+      await recordSilentCompactionFailure(context, job, originalSession, settings, errorMsg);
+      return;
+    }
+    await context.state.setSession(job.chatId, originalSession);
     if (progressMessage) {
       await context.telegram.editMessageText(
         job.chatId,

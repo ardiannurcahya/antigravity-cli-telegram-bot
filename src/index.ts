@@ -7,7 +7,7 @@ import { ConversationDatabase } from "./db.js";
 import { StateStore } from "./state.js";
 import { TelegramClient } from "./telegram.js";
 import { acquireInstanceLock, releaseInstanceLock } from "./infra/instance-lock.js";
-import { createAppServices, createBot, shutdownCronServices } from "./bot.js";
+import { createAppServices, createBot, shutdownAutoCompact, shutdownCronServices } from "./bot.js";
 import { warmupWhisperLocal } from "./stt/stt-service.js";
 
 dns.setDefaultResultOrder?.("ipv4first");
@@ -49,6 +49,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    shutdownAutoCompact(services);
     shutdownCronServices(services);
     releaseInstanceLock(instanceLockPath);
     process.exit(0);

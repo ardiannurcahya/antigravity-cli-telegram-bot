@@ -1,4 +1,16 @@
-import { isEffort, isMode, isVerbose, isMenuProfile, normalizeTelemetryPostPrompt } from "../config.js";
+import {
+  clampAutoCompactIdleMinPct,
+  clampAutoCompactIdleMinutes,
+  clampAutoCompactThresholdPct,
+  DEFAULT_AUTO_COMPACT_IDLE_MIN_PCT,
+  DEFAULT_AUTO_COMPACT_IDLE_MINUTES,
+  DEFAULT_AUTO_COMPACT_THRESHOLD_PCT,
+  isEffort,
+  isMode,
+  isVerbose,
+  isMenuProfile,
+  normalizeTelemetryPostPrompt,
+} from "../config.js";
 import { getActiveModels, getModelMaxContext, modelLabel } from "../models.js";
 import { resolveEffectiveForumThreadId } from "./topic-namer.js";
 import type { AppContext } from "../context.js";
@@ -75,6 +87,16 @@ export function resolveSettingsWithSources(
     ttsMode: config.tts?.mode ?? "off",
     ttsVoice: config.tts?.voice ?? "en-US-AndrewMultilingualNeural",
     autoTopicRename: config.telegram.autoTopicRename ?? false,
+    autoCompact: config.telegram.autoCompactDefault ?? false,
+    autoCompactThresholdPct: clampAutoCompactThresholdPct(
+      config.telegram.autoCompactThresholdPct ?? DEFAULT_AUTO_COMPACT_THRESHOLD_PCT
+    ),
+    autoCompactIdleMinutes: clampAutoCompactIdleMinutes(
+      config.telegram.autoCompactIdleMinutes ?? DEFAULT_AUTO_COMPACT_IDLE_MINUTES
+    ),
+    autoCompactIdleMinPct: clampAutoCompactIdleMinPct(
+      config.telegram.autoCompactIdleMinPct ?? DEFAULT_AUTO_COMPACT_IDLE_MIN_PCT
+    ),
   };
 
   const defaultPlanner = defaults.orchestratorPlanner && isModelAllowed(context, defaults.orchestratorPlanner)
@@ -92,6 +114,7 @@ export function resolveSettingsWithSources(
     mode: "global",
     verbose: "global",
     telemetryPostPrompt: "global",
+    autoCompact: "global",
   };
 
   const resolveOrchestratorLayer = (
@@ -118,6 +141,10 @@ export function resolveSettingsWithSources(
   let mode = defaults.mode;
   let verbose = defaults.verbose;
   let telemetryPostPrompt = defaults.telemetryPostPrompt;
+  let autoCompact = defaults.autoCompact ?? false;
+  let autoCompactThresholdPct = defaults.autoCompactThresholdPct ?? DEFAULT_AUTO_COMPACT_THRESHOLD_PCT;
+  let autoCompactIdleMinutes = defaults.autoCompactIdleMinutes ?? DEFAULT_AUTO_COMPACT_IDLE_MINUTES;
+  let autoCompactIdleMinPct = defaults.autoCompactIdleMinPct ?? DEFAULT_AUTO_COMPACT_IDLE_MIN_PCT;
 
   // Tier 2: Per-topic defaults (state.json topicDefaults)
   const topic = context.state.topicDefaults?.(chatId) || {};
@@ -149,6 +176,19 @@ export function resolveSettingsWithSources(
   if (topicTelemetry) {
     telemetryPostPrompt = topicTelemetry;
     sources.telemetryPostPrompt = "topic";
+  }
+  if (typeof topic.autoCompact === "boolean") {
+    autoCompact = topic.autoCompact;
+    sources.autoCompact = "topic";
+  }
+  if (typeof topic.autoCompactThresholdPct === "number" && Number.isFinite(topic.autoCompactThresholdPct)) {
+    autoCompactThresholdPct = clampAutoCompactThresholdPct(topic.autoCompactThresholdPct);
+  }
+  if (typeof topic.autoCompactIdleMinutes === "number" && Number.isFinite(topic.autoCompactIdleMinutes)) {
+    autoCompactIdleMinutes = clampAutoCompactIdleMinutes(topic.autoCompactIdleMinutes);
+  }
+  if (typeof topic.autoCompactIdleMinPct === "number" && Number.isFinite(topic.autoCompactIdleMinPct)) {
+    autoCompactIdleMinPct = clampAutoCompactIdleMinPct(topic.autoCompactIdleMinPct);
   }
 
   // Tier 3: Active session overrides (state.json sessions[chatId].settings)
@@ -182,6 +222,19 @@ export function resolveSettingsWithSources(
     telemetryPostPrompt = sessionTelemetry;
     sources.telemetryPostPrompt = "session";
   }
+  if (typeof stored.autoCompact === "boolean") {
+    autoCompact = stored.autoCompact;
+    sources.autoCompact = "session";
+  }
+  if (typeof stored.autoCompactThresholdPct === "number" && Number.isFinite(stored.autoCompactThresholdPct)) {
+    autoCompactThresholdPct = clampAutoCompactThresholdPct(stored.autoCompactThresholdPct);
+  }
+  if (typeof stored.autoCompactIdleMinutes === "number" && Number.isFinite(stored.autoCompactIdleMinutes)) {
+    autoCompactIdleMinutes = clampAutoCompactIdleMinutes(stored.autoCompactIdleMinutes);
+  }
+  if (typeof stored.autoCompactIdleMinPct === "number" && Number.isFinite(stored.autoCompactIdleMinPct)) {
+    autoCompactIdleMinPct = clampAutoCompactIdleMinPct(stored.autoCompactIdleMinPct);
+  }
 
   const settings: SessionSettings = {
     model,
@@ -212,6 +265,10 @@ export function resolveSettingsWithSources(
     ttsMode: stored.ttsMode === "off" || stored.ttsMode === "voice-only" || stored.ttsMode === "voice-and-text" || stored.ttsMode === "auto" ? stored.ttsMode : defaults.ttsMode,
     ttsVoice: typeof stored.ttsVoice === "string" && stored.ttsVoice.trim() ? stored.ttsVoice.trim() : defaults.ttsVoice,
     autoTopicRename: typeof stored.autoTopicRename === "boolean" ? stored.autoTopicRename : defaults.autoTopicRename,
+    autoCompact,
+    autoCompactThresholdPct,
+    autoCompactIdleMinutes,
+    autoCompactIdleMinPct,
   };
   if (config.agy.sandbox && !config.agy.allowSandboxDisable) settings.sandbox = true;
   return { settings, sources };
