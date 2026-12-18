@@ -32,6 +32,8 @@ import { orchestratorPanelHtml, resumeMessageText, sessionText, settingsText } f
 import { reply, replyWithHtml } from "./reply.js";
 import { enqueueJob } from "../usecases/enqueue.js";
 import { activateOrchestrator, refreshModels } from "../usecases/model-selection.js";
+import { showSaveDefaultScopePrompt } from "../usecases/default-settings.js";
+import { showTopicProfile } from "../usecases/topic-defaults.js";
 import { handleSkillsCommand } from "../usecases/skills-command.js";
 import { handleMcpCommand } from "../usecases/mcp-command.js";
 import { settingsFor } from "../domain/settings.js";
@@ -169,6 +171,8 @@ export async function showOrchestratorMenu(context: AppContext, chatId: ChatId, 
 
 export async function showMenu(context: AppContext, chatId: ChatId, messageId: number, kind: string, page = 0): Promise<void> {
   if (kind === "main") return showMain(context, chatId, messageId);
+  if (kind === "topic") return showTopicProfile(context, chatId, messageId);
+  if (kind === "savedefault") return showSaveDefaultScopePrompt(context, chatId, messageId);
   await context.state.setSession(chatId, { activeMenuScreen: kind });
   if (kind === "orchestrator") return showOrchestratorMenu(context, chatId, messageId);
   if (kind === "model" || kind === "models") {

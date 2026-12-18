@@ -3,7 +3,7 @@ import { runAgyCommand } from "../agy-runner.js";
 import type { AppContext } from "../context.js";
 import { isEffort } from "../config.js";
 import { escapeHtml } from "../telegram.js";
-import { getAvailableModels, isModelAllowed, saveSettings, settingsFor } from "../domain/settings.js";
+import { getAvailableModels, isModelAllowed, isTopicSession, settingsFor, updateSessionSettings } from "../domain/settings.js";
 import {
   findFamilyAndEffort,
   getOrchestratorFamilies,
@@ -40,15 +40,25 @@ export interface ModelSelectionOutcome {
  */
 export async function selectModel(context: AppContext, chatId: ChatId, modelId: string): Promise<ModelSelectionOutcome | null> {
   if (!isModelAllowed(context, modelId)) return null;
-  const settings = settingsFor(context, chatId);
-  settings.model = modelId;
+  const patch: Partial<SessionSettings> = { model: modelId };
   const match = modelId.match(/-(low|medium|high)$/i);
   if (match) {
     const eff = match[1].toLowerCase();
-    if (isEffort(eff)) settings.effort = eff;
+    if (isEffort(eff)) patch.effort = eff;
   }
-  await saveSettings(context, chatId, settings);
-  const text = `Model set to <b>${escapeHtml(modelLabel(modelId))}</b>.\n\nWould you like to set this as your permanent default?`;
+  const settings = await updateSessionSettings(context, chatId, patch);
+  const label = escapeHtml(modelLabel(modelId));
+  if (isTopicSession(context, chatId)) {
+    const text = `Model set to <b>${label}</b>.\n\nWould you like to save this for this topic or as global default?`;
+    const defaultOfferKeyboard: InlineKeyboardMarkup = {
+      inline_keyboard: [
+        [button("📌 Save for this Topic", "action:savetopic:model")],
+        [button("⭐ Set Global Default", "action:setdefault"), button("👌 Only this session", "menu:main")],
+      ],
+    };
+    return { settings, text, defaultOfferKeyboard };
+  }
+  const text = `Model set to <b>${label}</b>.\n\nWould you like to set this as your permanent default?`;
   const defaultOfferKeyboard: InlineKeyboardMarkup = {
     inline_keyboard: [
       [button("⭐ Yes, set as Default", "action:setdefault"), button("👌 Only this session", "menu:main")],
@@ -64,8 +74,7 @@ export async function activateOrchestrator(context: AppContext, chatId: ChatId):
   const orchId = primaryOrchestratorModelId(available, settings.model);
   if (!orchId) return null;
   if (!isOrchestratorModel(settings.model)) {
-    settings.model = orchId;
-    await saveSettings(context, chatId, settings);
+    return updateSessionSettings(context, chatId, { model: orchId });
   }
   return settings;
 }
@@ -93,8 +102,9 @@ export async function updateOrchestratorSetting(
   }
 
   let changed = false;
+  const patch: Partial<SessionSettings> = {};
   if (!isOrchestratorModel(settings.model)) {
-    settings.model = orchId;
+    patch.model = orchId;
     changed = true;
   }
 
@@ -103,12 +113,12 @@ export async function updateOrchestratorSetting(
 
   if (action === "reset") {
     if (settings.orchestratorPlanner !== null || settings.orchestratorExecutor !== null) {
-      settings.orchestratorPlanner = null;
-      settings.orchestratorExecutor = null;
+      patch.orchestratorPlanner = null;
+      patch.orchestratorExecutor = null;
       changed = true;
     }
-    if (changed) await saveSettings(context, chatId, settings);
-    return { settings, changed };
+    const updated = changed ? await updateSessionSettings(context, chatId, patch) : settings;
+    return { settings: updated, changed };
   }
 
   if (action === "pf") {
@@ -117,7 +127,7 @@ export async function updateOrchestratorSetting(
     const currentEffort = findFamilyAndEffort(plannerFamilies, settings.orchestratorPlanner)?.variant.effort || null;
     const nextVariant = pickVariantForFamily(family, currentEffort);
     if (settings.orchestratorPlanner !== nextVariant.id) {
-      settings.orchestratorPlanner = nextVariant.id;
+      patch.orchestratorPlanner = nextVariant.id;
       changed = true;
     }
   } else if (action === "pe") {
@@ -127,7 +137,7 @@ export async function updateOrchestratorSetting(
     const nextVariant = activeFamily.variants.find((v) => v.effort === effort);
     if (!nextVariant) return { settings, changed: false, error: `Effort "${value}" is not supported for ${activeFamily.displayName}.` };
     if (settings.orchestratorPlanner !== nextVariant.id) {
-      settings.orchestratorPlanner = nextVariant.id;
+      patch.orchestratorPlanner = nextVariant.id;
       changed = true;
     }
   } else if (action === "ef") {
@@ -136,7 +146,7 @@ export async function updateOrchestratorSetting(
     const currentEffort = findFamilyAndEffort(executorFamilies, settings.orchestratorExecutor)?.variant.effort || null;
     const nextVariant = pickVariantForFamily(family, currentEffort);
     if (settings.orchestratorExecutor !== nextVariant.id) {
-      settings.orchestratorExecutor = nextVariant.id;
+      patch.orchestratorExecutor = nextVariant.id;
       changed = true;
     }
   } else if (action === "ee") {
@@ -146,7 +156,7 @@ export async function updateOrchestratorSetting(
     const nextVariant = activeFamily.variants.find((v) => v.effort === effort);
     if (!nextVariant) return { settings, changed: false, error: `Effort "${value}" is not supported for ${activeFamily.displayName}.` };
     if (settings.orchestratorExecutor !== nextVariant.id) {
-      settings.orchestratorExecutor = nextVariant.id;
+      patch.orchestratorExecutor = nextVariant.id;
       changed = true;
     }
   } else if (action === "p") {
@@ -160,7 +170,7 @@ export async function updateOrchestratorSetting(
       };
     }
     if (settings.orchestratorPlanner !== matched.variant.id) {
-      settings.orchestratorPlanner = matched.variant.id;
+      patch.orchestratorPlanner = matched.variant.id;
       changed = true;
     }
   } else if (action === "e") {
@@ -174,11 +184,11 @@ export async function updateOrchestratorSetting(
       };
     }
     if (settings.orchestratorExecutor !== matched.variant.id) {
-      settings.orchestratorExecutor = matched.variant.id;
+      patch.orchestratorExecutor = matched.variant.id;
       changed = true;
     }
   }
 
-  if (changed) await saveSettings(context, chatId, settings);
-  return { settings, changed };
+  const updated = changed ? await updateSessionSettings(context, chatId, patch) : settings;
+  return { settings: updated, changed };
 }

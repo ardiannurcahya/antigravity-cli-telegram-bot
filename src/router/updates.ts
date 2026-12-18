@@ -5,7 +5,7 @@ import type { AppContext } from "../context.js";
 import { controllerKey } from "../context.js";
 import { parseCommandArgs } from "../agy-runner.js";
 import { createMainKeyboard } from "../keyboards.js";
-import { effectiveWorkspaceFor, settingsFor } from "../domain/settings.js";
+import { effectiveWorkspaceFor, isTopicSession, settingsFor } from "../domain/settings.js";
 import { sessionInfoHtml } from "../ui/messages.js";
 import { modelKeyboard } from "../ui/inline-keyboards.js";
 import { reply, replyWithHtml } from "../ui/reply.js";
@@ -366,7 +366,7 @@ export async function handleUpdate(context: AppContext, update: TelegramUpdate):
       context.controllers?.get(controllerKey("subagent_poller", sessionKey))?.abort();
       await cleanupSessionTempFiles(context.config.tempDir, sessionKey);
       await resetForumTopicNameIfAutoRenamed(context, sessionKey);
-      const isTopic = Boolean(message?.message_thread_id) || String(sessionKey).includes(":");
+      const isTopic = isTopicSession(context, sessionKey);
       await context.state.resetSession(sessionKey, true, isTopic);
       await replyWithHtml(context, sessionKey, sessionInfoHtml(context, sessionKey), createMainKeyboard(settingsFor(context, sessionKey)));
       return;

@@ -1,11 +1,11 @@
 import { formatRelativeTime, type ConversationPage } from "../db.js";
 import type { AppContext } from "../context.js";
 import { getModelMaxContext, modelLabel, renderContextProgressBar } from "../models.js";
-import { formatModelDisplay } from "../domain/orchestrator.js";
+import { formatModelDisplay, isOrchestratorModel } from "../domain/orchestrator.js";
 import { escapeHtml } from "../telegram.js";
-import { settingsFor } from "../domain/settings.js";
+import { resolveSettingsWithSources, settingsFor } from "../domain/settings.js";
 import { resolveEffectiveForumThreadId } from "../domain/topic-namer.js";
-import type { ChatId, SessionSettings, Usage } from "../types.js";
+import type { ChatId, ResolvedSettingSources, SessionSettings, SettingSource, Usage } from "../types.js";
 
 export function settingsText(settings: SessionSettings): string {
   return [
@@ -31,25 +31,58 @@ export function orchestratorPanelHtml(context: AppContext, chatId: ChatId): stri
   ].join("\n");
 }
 
+function resolveModelDisplaySource(settings: SessionSettings, sources: ResolvedSettingSources): SettingSource {
+  if (isOrchestratorModel(settings.model)) {
+    const trio = [sources.model, sources.orchestratorPlanner, sources.orchestratorExecutor];
+    if (trio.includes("session")) return "session";
+    if (trio.includes("topic")) return "topic";
+    return "global";
+  }
+  return sources.model;
+}
+
+export function topicProfileHtml(context: AppContext, chatId: ChatId): string {
+  const { settings, sources } = resolveSettingsWithSources(context, chatId);
+  const modelSource = resolveModelDisplaySource(settings, sources);
+  const lines = [
+    "📌 <b>Topic Profile</b>\n",
+    `• <b>Model:</b> <code>${escapeHtml(formatModelDisplay(settings))}</code> (${modelSource})`,
+    `• <b>Effort:</b> <code>${escapeHtml(settings.effort || "high")}</code> (${sources.effort})`,
+    `• <b>Mode:</b> <code>${escapeHtml(settings.mode || "accept-edits")}</code> (${sources.mode})`,
+    `• <b>Verbose:</b> <code>${escapeHtml(settings.verbose || "detailed")}</code> (${sources.verbose})`,
+  ];
+  if (settings.workspace) {
+    lines.push(`• <b>Workspace:</b> <code>${escapeHtml(settings.workspace)}</code>`);
+  }
+  return lines.join("\n");
+}
+
 export function sessionInfoHtml(context: AppContext, chatId: ChatId): string {
-  const settings = settingsFor(context, chatId);
+  const { settings, sources } = resolveSettingsWithSources(context, chatId);
   const maxContext = getModelMaxContext(settings.model);
   const contextStr = maxContext ? `${maxContext.toLocaleString()} tokens` : "Default";
   const modeStr = settings.mode === "accept-edits" ? "edit (accept-edits)" : (settings.mode || "accept-edits");
   const { threadId } = resolveEffectiveForumThreadId(chatId, context.config.telegram?.enableTopics);
   const showAutoTopic = threadId !== undefined || Boolean(settings.autoTopicRename);
 
+  const modelPin = resolveModelDisplaySource(settings, sources) === "topic" ? " 📌" : "";
+  const effortPin = sources.effort === "topic" ? " 📌" : "";
+  const modePin = sources.mode === "topic" ? " 📌" : "";
+  const verbosePin = sources.verbose === "topic" ? " 📌" : "";
+  const hasTopicPins = Boolean(modelPin || effortPin || modePin || verbosePin);
+
   return [
     "✨ <b>New AGY conversation started.</b>\n",
-    `• <b>Model:</b> <code>${escapeHtml(formatModelDisplay(settings))}</code>`,
-    `• <b>Effort:</b> <code>${escapeHtml(settings.effort || "high")}</code>`,
-    `• <b>Mode:</b> <code>${escapeHtml(modeStr)}</code>`,
-    `• <b>Verbose:</b> <code>${escapeHtml(settings.verbose || "detailed")}</code>`,
+    `• <b>Model:</b> <code>${escapeHtml(formatModelDisplay(settings))}</code>${modelPin}`,
+    `• <b>Effort:</b> <code>${escapeHtml(settings.effort || "high")}</code>${effortPin}`,
+    `• <b>Mode:</b> <code>${escapeHtml(modeStr)}</code>${modePin}`,
+    `• <b>Verbose:</b> <code>${escapeHtml(settings.verbose || "detailed")}</code>${verbosePin}`,
     `• <b>Context Limit:</b> <code>${escapeHtml(contextStr)}</code>`,
     `• <b>Sandbox:</b> <code>${settings.sandbox ? "Enabled" : "Disabled"}</code>`,
     showAutoTopic ? `• <b>Auto-Topic:</b> <code>${settings.autoTopicRename ? "Enabled" : "Disabled"}</code>` : null,
     settings.workspace ? `• <b>Workspace:</b> <code>${escapeHtml(settings.workspace)}</code>` : null,
     context.config.agy.project ? `• <b>Project:</b> <code>${escapeHtml(context.config.agy.project)}</code>` : null,
+    hasTopicPins ? "\n📌 <i>Topic defaults active · /topic</i>" : null,
   ].filter(Boolean).join("\n");
 }
 

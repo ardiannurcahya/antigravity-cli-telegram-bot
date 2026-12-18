@@ -4,7 +4,13 @@ import { isEffort, isMode, isVerbose } from "../config.js";
 import { getActiveModels } from "../models.js";
 import { runAgyCommand } from "../agy-runner.js";
 import { createMainKeyboard } from "../keyboards.js";
-import { getAvailableModels, saveSettings, settingsFor, type SettingsOutputFormat } from "../domain/settings.js";
+import {
+  getAvailableModels,
+  isTopicSession,
+  settingsFor,
+  updateSessionSettings,
+  type SettingsOutputFormat,
+} from "../domain/settings.js";
 import {
   formatDefaultTopicResetName,
   resolveAutoTopicModel,
@@ -27,7 +33,8 @@ import { cliOutput, showMain, showOrchestratorMenu, showResumeMenu } from "../ui
 import { reply, replyWithHtml } from "../ui/reply.js";
 import { enqueueJob } from "../usecases/enqueue.js";
 import { refreshModels, selectModel, updateOrchestratorSetting } from "../usecases/model-selection.js";
-import { persistDefaultSettings } from "../usecases/default-settings.js";
+import { persistDefaultSettings, showSaveDefaultScopePrompt } from "../usecases/default-settings.js";
+import { showTopicProfile } from "../usecases/topic-defaults.js";
 import { runCustomAgy } from "../usecases/custom-agy.js";
 import { isWhisperInstalled, warmupWhisperLocal } from "../stt/stt-service.js";
 import { cleanupSessionTempFiles } from "../usecases/session-cleanup.js";
@@ -76,16 +83,24 @@ command("/help")(async ({ context, chatId }) => {
   await cliOutput(context, chatId, loading.message_id, "help");
 });
 
-command("/new")(async ({ context, chatId, message }) => {
+command("/new")(async ({ context, chatId }) => {
   context.queue?.cancelForChat(chatId);
   await cleanupSessionTempFiles(context.config.tempDir, chatId);
   await resetForumTopicNameIfAutoRenamed(context, chatId);
-  const isTopic = Boolean(message?.message_thread_id) || String(chatId).includes(":");
+  const isTopic = isTopicSession(context, chatId);
   await context.state.resetSession(chatId, true, isTopic);
   await replyWithHtml(context, chatId, sessionInfoHtml(context, chatId), createMainKeyboard(settingsFor(context, chatId)));
 });
 
-command("/setdefault", "/savedefault", "/save_default", "/save")(async ({ context, chatId }) => persistDefaultSettings(context, chatId));
+command("/setdefault", "/savedefault", "/save_default", "/save")(async ({ context, chatId }) => {
+  if (isTopicSession(context, chatId)) {
+    await showSaveDefaultScopePrompt(context, chatId);
+    return;
+  }
+  await persistDefaultSettings(context, chatId);
+});
+
+command("/topic")(async ({ context, chatId }) => showTopicProfile(context, chatId));
 
 command("/update", "/update_bot", "/update-bot", "/upgrade")(async ({ context, chatId }) => updateBot(context, chatId));
 
@@ -168,9 +183,7 @@ command("/effort")(async ({ context, chatId, args }) => {
     await reply(context, chatId, `Invalid effort: ${targetEffort}. Choose: low, medium, high.`, effortKeyboard(context, chatId));
     return;
   }
-  const settings = settingsFor(context, chatId);
-  settings.effort = targetEffort;
-  await saveSettings(context, chatId, settings);
+  const settings = await updateSessionSettings(context, chatId, { effort: targetEffort });
   await reply(context, chatId, `Effort set to ${targetEffort}.`, createMainKeyboard(settings));
 });
 
@@ -184,9 +197,7 @@ command("/mode")(async ({ context, chatId, args }) => {
     await reply(context, chatId, `Invalid mode: ${targetMode}. Choose: plan, accept-edits.`, modeKeyboard(context, chatId));
     return;
   }
-  const settings = settingsFor(context, chatId);
-  settings.mode = targetMode;
-  await saveSettings(context, chatId, settings);
+  const settings = await updateSessionSettings(context, chatId, { mode: targetMode });
   await reply(context, chatId, `Mode set to ${targetMode}.`, createMainKeyboard(settings));
 });
 
@@ -205,9 +216,7 @@ command("/sandbox")(async ({ context, chatId, args }) => {
     await reply(context, chatId, "Sandbox disabling is locked by server configuration.", createMainKeyboard(settingsFor(context, chatId)));
     return;
   }
-  const settings = settingsFor(context, chatId);
-  settings.sandbox = enable;
-  await saveSettings(context, chatId, settings);
+  const settings = await updateSessionSettings(context, chatId, { sandbox: enable });
   await reply(context, chatId, `Sandbox ${enable ? "enabled" : "disabled"}.`, createMainKeyboard(settings));
 });
 
@@ -221,53 +230,50 @@ command("/verbose")(async ({ context, chatId, args }) => {
     await reply(context, chatId, `Invalid verbose level: ${target}. Choose: detailed, compact, silent.`, verboseKeyboard(context, chatId));
     return;
   }
-  const settings = settingsFor(context, chatId);
-  settings.verbose = target;
-  await saveSettings(context, chatId, settings);
+  const settings = await updateSessionSettings(context, chatId, { verbose: target });
   await reply(context, chatId, `Verbose level set to ${target}.`, createMainKeyboard(settings));
 });
 
 command("/agent")(async ({ context, chatId, args }) => {
-  const settings = settingsFor(context, chatId);
+  const current = settingsFor(context, chatId);
   if (!args[0]) {
-    await reply(context, chatId, `Current agent: ${settings.agent || "default"}\n\nUse: /agent NAME or /agent clear\nList agents: /agents`, createMainKeyboard(settings));
+    await reply(context, chatId, `Current agent: ${current.agent || "default"}\n\nUse: /agent NAME or /agent clear\nList agents: /agents`, createMainKeyboard(current));
     return;
   }
   const target = args.join(" ").trim();
-  settings.agent = target.toLowerCase() === "clear" || target.toLowerCase() === "default" ? null : target;
-  await saveSettings(context, chatId, settings);
+  const agent = target.toLowerCase() === "clear" || target.toLowerCase() === "default" ? null : target;
+  const settings = await updateSessionSettings(context, chatId, { agent });
   await reply(context, chatId, `Agent set to: ${settings.agent || "default"}.`, createMainKeyboard(settings));
 });
 
 command("/project")(async ({ context, chatId, args }) => {
-  const settings = settingsFor(context, chatId);
+  const current = settingsFor(context, chatId);
   if (!args[0]) {
-    await reply(context, chatId, `Current project: ${settings.project || "default"}\n\nUse: /project ID or /project clear`, createMainKeyboard(settings));
+    await reply(context, chatId, `Current project: ${current.project || "default"}\n\nUse: /project ID or /project clear`, createMainKeyboard(current));
     return;
   }
   const target = args.join(" ").trim();
-  settings.project = target.toLowerCase() === "clear" || target.toLowerCase() === "default" ? null : target;
-  await saveSettings(context, chatId, settings);
+  const project = target.toLowerCase() === "clear" || target.toLowerCase() === "default" ? null : target;
+  const settings = await updateSessionSettings(context, chatId, { project });
   await reply(context, chatId, `Project set to: ${settings.project || "default"}.`, createMainKeyboard(settings));
 });
 
 command("/add-dir")(async ({ context, chatId, args }) => {
-  const settings = settingsFor(context, chatId);
+  const current = settingsFor(context, chatId);
   if (!args[0]) {
-    const dirs = settings.addDirs?.length ? settings.addDirs.join("\n") : "(none)";
-    await reply(context, chatId, `Additional workspace directories:\n${dirs}\n\nUse: /add_dir PATH or /add_dir clear`, createMainKeyboard(settings));
+    const dirs = current.addDirs?.length ? current.addDirs.join("\n") : "(none)";
+    await reply(context, chatId, `Additional workspace directories:\n${dirs}\n\nUse: /add_dir PATH or /add_dir clear`, createMainKeyboard(current));
     return;
   }
   const target = args.join(" ").trim();
   if (target.toLowerCase() === "clear") {
-    settings.addDirs = [];
-    await saveSettings(context, chatId, settings);
+    const settings = await updateSessionSettings(context, chatId, { addDirs: [] });
     await reply(context, chatId, "Additional directories cleared.", createMainKeyboard(settings));
     return;
   }
-  settings.addDirs = Array.from(new Set([...(settings.addDirs || []), target]));
-  await saveSettings(context, chatId, settings);
-  await reply(context, chatId, `Added directory: ${target}\nTotal dirs: ${settings.addDirs.length}`, createMainKeyboard(settings));
+  const addDirs = Array.from(new Set([...(current.addDirs || []), target]));
+  const settings = await updateSessionSettings(context, chatId, { addDirs });
+  await reply(context, chatId, `Added directory: ${target}\nTotal dirs: ${settings.addDirs?.length || 0}`, createMainKeyboard(settings));
 });
 
 command("/output-format")(async ({ context, chatId, args }) => {
@@ -280,45 +286,43 @@ command("/output-format")(async ({ context, chatId, args }) => {
     await reply(context, chatId, "Invalid format. Choose: text, json, stream-json.", outputFormatKeyboard(context, chatId));
     return;
   }
-  const settings = settingsFor(context, chatId);
-  settings.outputFormat = target;
-  await saveSettings(context, chatId, settings);
+  const settings = await updateSessionSettings(context, chatId, { outputFormat: target });
   await reply(context, chatId, `Output format set to ${target}.`, createMainKeyboard(settings));
 });
 
 command("/json-schema")(async ({ context, chatId, args }) => {
-  const settings = settingsFor(context, chatId);
+  const current = settingsFor(context, chatId);
   if (!args[0]) {
-    await reply(context, chatId, `Current JSON schema: ${settings.jsonSchema || "none"}\n\nUse: /json_schema JSON_OR_PATH or /json_schema clear`, createMainKeyboard(settings));
+    await reply(context, chatId, `Current JSON schema: ${current.jsonSchema || "none"}\n\nUse: /json_schema JSON_OR_PATH or /json_schema clear`, createMainKeyboard(current));
     return;
   }
   const target = args.join(" ").trim();
-  settings.jsonSchema = target.toLowerCase() === "clear" ? null : target;
-  await saveSettings(context, chatId, settings);
+  const jsonSchema = target.toLowerCase() === "clear" ? null : target;
+  const settings = await updateSessionSettings(context, chatId, { jsonSchema });
   await reply(context, chatId, `JSON schema ${settings.jsonSchema ? "updated" : "cleared"}.`, createMainKeyboard(settings));
 });
 
 command("/log-file")(async ({ context, chatId, args }) => {
-  const settings = settingsFor(context, chatId);
+  const current = settingsFor(context, chatId);
   if (!args[0]) {
-    await reply(context, chatId, `Current log file: ${settings.logFile || "none"}\n\nUse: /log_file PATH or /log_file clear`, createMainKeyboard(settings));
+    await reply(context, chatId, `Current log file: ${current.logFile || "none"}\n\nUse: /log_file PATH or /log_file clear`, createMainKeyboard(current));
     return;
   }
   const target = args.join(" ").trim();
-  settings.logFile = target.toLowerCase() === "clear" ? null : target;
-  await saveSettings(context, chatId, settings);
+  const logFile = target.toLowerCase() === "clear" ? null : target;
+  const settings = await updateSessionSettings(context, chatId, { logFile });
   await reply(context, chatId, `Log file ${settings.logFile ? "set to " + settings.logFile : "cleared"}.`, createMainKeyboard(settings));
 });
 
 command("/print-timeout")(async ({ context, chatId, args }) => {
-  const settings = settingsFor(context, chatId);
+  const current = settingsFor(context, chatId);
   if (!args[0]) {
-    await reply(context, chatId, `Current print timeout: ${settings.printTimeout || "default"}\n\nUse: /print_timeout 10m or /print_timeout clear`, createMainKeyboard(settings));
+    await reply(context, chatId, `Current print timeout: ${current.printTimeout || "default"}\n\nUse: /print_timeout 10m or /print_timeout clear`, createMainKeyboard(current));
     return;
   }
   const target = args.join(" ").trim();
-  settings.printTimeout = target.toLowerCase() === "clear" ? null : target;
-  await saveSettings(context, chatId, settings);
+  const printTimeout = target.toLowerCase() === "clear" ? null : target;
+  const settings = await updateSessionSettings(context, chatId, { printTimeout });
   await reply(context, chatId, `Print timeout ${settings.printTimeout ? "set to " + settings.printTimeout : "reset to default"}.`, createMainKeyboard(settings));
 });
 
@@ -332,9 +336,7 @@ command("/continue")(async ({ context, chatId, args }) => {
     return;
   }
   if (["on", "off"].includes(args[0].toLowerCase())) {
-    const settings = settingsFor(context, chatId);
-    settings.continueSession = args[0].toLowerCase() === "on";
-    await saveSettings(context, chatId, settings);
+    const settings = await updateSessionSettings(context, chatId, { continueSession: args[0].toLowerCase() === "on" });
     await reply(context, chatId, `/continue ${settings.continueSession ? "enabled" : "disabled"}.`, createMainKeyboard(settings));
     return;
   }
@@ -360,8 +362,7 @@ command("/workspace")(async ({ context, chatId, args }) => {
 
   const sub = args[0].toLowerCase().trim();
   if (sub === "clear" || sub === "reset" || sub === "default") {
-    currentSettings.workspace = null;
-    await saveSettings(context, chatId, currentSettings);
+    await updateSessionSettings(context, chatId, { workspace: null });
     await context.state.resetSession(chatId, true, false);
     await replyWithHtml(
       context,
@@ -384,8 +385,7 @@ command("/workspace")(async ({ context, chatId, args }) => {
     return;
   }
 
-  currentSettings.workspace = resolution.resolvedPath;
-  await saveSettings(context, chatId, currentSettings);
+  await updateSessionSettings(context, chatId, { workspace: resolution.resolvedPath });
   await context.state.resetSession(chatId, true, true);
   await replyWithHtml(
     context,
@@ -422,27 +422,28 @@ command("/stt")(async ({ context, chatId, args }) => {
   const sub = args[0].toLowerCase().trim();
   if (sub === "provider") {
     const val = args[1]?.toLowerCase().trim();
+    let sttProvider: "whisper-local" | "gemini" | "agy" | "none";
     if (val === "whisper" || val === "whisper-local") {
-      currentSettings.sttProvider = "whisper-local";
+      sttProvider = "whisper-local";
     } else if (val === "gemini" || val === "gemini-api" || val === "google") {
-      currentSettings.sttProvider = "gemini";
+      sttProvider = "gemini";
     } else if (val === "agy" || val === "antigravity") {
-      currentSettings.sttProvider = "agy";
+      sttProvider = "agy";
     } else if (val === "none" || val === "off" || val === "disabled") {
-      currentSettings.sttProvider = "none";
+      sttProvider = "none";
     } else {
       await reply(context, chatId, "Invalid STT provider. Choose: whisper-local, gemini, agy, none.", sttKeyboard(context, chatId));
       return;
     }
-    await saveSettings(context, chatId, currentSettings);
-    if (currentSettings.sttProvider === "whisper-local") {
+    const updatedSettings = await updateSessionSettings(context, chatId, { sttProvider });
+    if (sttProvider === "whisper-local") {
       void warmupWhisperLocal(context.config);
     }
-    let replyMsg = `🎙️ STT provider set to <code>${currentSettings.sttProvider}</code>.`;
-    if (currentSettings.sttProvider === "whisper-local" && !isWhisperInstalled(context.config.stt.whisperBin)) {
+    let replyMsg = `🎙️ STT provider set to <code>${sttProvider}</code>.`;
+    if (sttProvider === "whisper-local" && !isWhisperInstalled(context.config.stt.whisperBin)) {
       replyMsg += `\n\n⚠️ <i>Hinweis: Das Binary <code>${escapeHtml(context.config.stt.whisperBin || "whisper")}</code> ist im System nicht auffindbar. Bitte Whisper installieren oder Konfiguration prüfen.</i>`;
     }
-    await replyWithHtml(context, chatId, replyMsg, createMainKeyboard(currentSettings));
+    await replyWithHtml(context, chatId, replyMsg, createMainKeyboard(updatedSettings));
     return;
   }
 
@@ -453,17 +454,14 @@ command("/stt")(async ({ context, chatId, args }) => {
       return;
     }
     if (currentSettings.sttProvider === "whisper-local") {
-      currentSettings.sttWhisperModel = val;
-      await saveSettings(context, chatId, currentSettings);
-      await replyWithHtml(context, chatId, `🧠 Whisper STT model set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(currentSettings));
+      const updatedSettings = await updateSessionSettings(context, chatId, { sttWhisperModel: val });
+      await replyWithHtml(context, chatId, `🧠 Whisper STT model set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(updatedSettings));
     } else if (currentSettings.sttProvider === "gemini") {
-      currentSettings.sttGeminiModel = val;
-      await saveSettings(context, chatId, currentSettings);
-      await replyWithHtml(context, chatId, `✨ Gemini STT model set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(currentSettings));
+      const updatedSettings = await updateSessionSettings(context, chatId, { sttGeminiModel: val });
+      await replyWithHtml(context, chatId, `✨ Gemini STT model set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(updatedSettings));
     } else {
-      currentSettings.sttAgyModel = val;
-      await saveSettings(context, chatId, currentSettings);
-      await replyWithHtml(context, chatId, `🤖 AGY STT model set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(currentSettings));
+      const updatedSettings = await updateSessionSettings(context, chatId, { sttAgyModel: val });
+      await replyWithHtml(context, chatId, `🤖 AGY STT model set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(updatedSettings));
     }
     return;
   }
@@ -474,9 +472,8 @@ command("/stt")(async ({ context, chatId, args }) => {
       await reply(context, chatId, "Please specify a language code. E.g. <code>/stt lang de</code> or <code>/stt lang auto</code>.", sttKeyboard(context, chatId));
       return;
     }
-    currentSettings.sttLang = val;
-    await saveSettings(context, chatId, currentSettings);
-    await replyWithHtml(context, chatId, `🌐 STT language set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(currentSettings));
+    const updatedSettings = await updateSessionSettings(context, chatId, { sttLang: val });
+    await replyWithHtml(context, chatId, `🌐 STT language set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(updatedSettings));
     return;
   }
 
@@ -509,9 +506,8 @@ command("/tts")(async ({ context, chatId, args }) => {
   if (sub === "mode") {
     const val = args[1]?.toLowerCase().trim();
     if (["off", "voice-only", "voice-and-text", "auto"].includes(val)) {
-      currentSettings.ttsMode = val as any;
-      await saveSettings(context, chatId, currentSettings);
-      await replyWithHtml(context, chatId, `🔊 TTS mode set to <code>${val}</code>.`, createMainKeyboard(currentSettings));
+      const updatedSettings = await updateSessionSettings(context, chatId, { ttsMode: val as any });
+      await replyWithHtml(context, chatId, `🔊 TTS mode set to <code>${val}</code>.`, createMainKeyboard(updatedSettings));
       return;
     }
     await reply(context, chatId, "Invalid TTS mode. Choose: off, auto, voice-only, voice-and-text.", ttsKeyboard(context, chatId));
@@ -524,9 +520,8 @@ command("/tts")(async ({ context, chatId, args }) => {
       await reply(context, chatId, "Please specify a voice name. E.g. <code>/tts voice de-DE-ConradNeural</code>.", ttsKeyboard(context, chatId));
       return;
     }
-    currentSettings.ttsVoice = val;
-    await saveSettings(context, chatId, currentSettings);
-    await replyWithHtml(context, chatId, `🗣️ TTS voice set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(currentSettings));
+    const updatedSettings = await updateSessionSettings(context, chatId, { ttsVoice: val });
+    await replyWithHtml(context, chatId, `🗣️ TTS voice set to <code>${escapeHtml(val)}</code>.`, createMainKeyboard(updatedSettings));
     return;
   }
 
@@ -541,9 +536,9 @@ command("/new-project", "/disable-slash-commands")(async ({ context, chatId, com
     return;
   }
   if (["on", "off"].includes(args[0].toLowerCase())) {
-    settings[key] = args[0].toLowerCase() === "on";
-    await saveSettings(context, chatId, settings);
-    await reply(context, chatId, `${command} ${settings[key] ? "enabled" : "disabled"}.`, createMainKeyboard(settings));
+    const enabled = args[0].toLowerCase() === "on";
+    const updated = await updateSessionSettings(context, chatId, { [key]: enabled });
+    await reply(context, chatId, `${command} ${updated[key] ? "enabled" : "disabled"}.`, createMainKeyboard(updated));
     return;
   }
   await reply(context, chatId, `Use on or off.\n${sessionOptionUsage(command.slice(1))}`, createMainKeyboard(settings));
@@ -636,15 +631,13 @@ command("/autotopic", "/auto_topic", "/autotopicrename")(async ({ context, chatI
   const settings = settingsFor(context, chatId);
   const target = args[0]?.toLowerCase().trim();
   if (target === "on" || target === "1" || target === "true" || target === "enable") {
-    settings.autoTopicRename = true;
-    await saveSettings(context, chatId, settings);
-    await replyWithHtml(context, chatId, "🏷️ <b>Auto Topic Rename enabled</b> for this chat/topic.\n\nAfter turn 1, the topic will be automatically named with a concise 1-emoji label.", createMainKeyboard(settings));
+    const updated = await updateSessionSettings(context, chatId, { autoTopicRename: true });
+    await replyWithHtml(context, chatId, "🏷️ <b>Auto Topic Rename enabled</b> for this chat/topic.\n\nAfter turn 1, the topic will be automatically named with a concise 1-emoji label.", createMainKeyboard(updated));
     return;
   }
   if (target === "off" || target === "0" || target === "false" || target === "disable") {
-    settings.autoTopicRename = false;
-    await saveSettings(context, chatId, settings);
-    await replyWithHtml(context, chatId, "🏷️ <b>Auto Topic Rename disabled</b> for this chat/topic.\n\nTopics will not be automatically renamed.", createMainKeyboard(settings));
+    const updated = await updateSessionSettings(context, chatId, { autoTopicRename: false });
+    await replyWithHtml(context, chatId, "🏷️ <b>Auto Topic Rename disabled</b> for this chat/topic.\n\nTopics will not be automatically renamed.", createMainKeyboard(updated));
     return;
   }
   const session = context.state.session(chatId);

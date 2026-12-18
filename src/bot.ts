@@ -93,6 +93,7 @@ const BOT_COMMANDS: Array<{ command: string; description: string }> = [
   { command: "sandbox", description: "Show or change sandbox mode" },
   { command: "verbose", description: "Show or change verbose level (detailed, compact, silent)" },
   { command: "savedefault", description: "Save current settings as permanent defaults" },
+  { command: "topic", description: "Show or manage per-topic persistent defaults" },
   { command: "session", description: "Show session settings" },
   { command: "workspace", description: "Show or change active project workspace" },
   { command: "autotopic", description: "Toggle dynamic 1-emoji topic renaming (on/off)" },

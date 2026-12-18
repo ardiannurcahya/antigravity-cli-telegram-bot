@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { ChatId, InFlightJob, PersistedState, SessionState } from "./types.js";
+import type { ChatId, InFlightJob, PersistedState, SessionState, TopicDefaults } from "./types.js";
 
 export class StateStore {
   private data: PersistedState = { updateOffset: 0, sessions: {} };
@@ -16,11 +16,57 @@ export class StateStore {
       this.data = {
         updateOffset: Number.isSafeInteger(value.updateOffset) ? value.updateOffset as number : 0,
         sessions: value.sessions && typeof value.sessions === "object" ? value.sessions as Record<string, SessionState> : {},
+        topicDefaults: value.topicDefaults && typeof value.topicDefaults === "object"
+          ? value.topicDefaults as Record<string, TopicDefaults>
+          : undefined,
         inFlight: value.inFlight && typeof value.inFlight === "object" ? value.inFlight : {},
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+  }
+
+  public topicDefaults(chatId: ChatId): TopicDefaults | null {
+    return this.data.topicDefaults?.[String(chatId)] || null;
+  }
+
+  public async setTopicDefaults(chatId: ChatId, patch: Partial<TopicDefaults>): Promise<TopicDefaults | null> {
+    const key = String(chatId);
+    const next: TopicDefaults = { ...(this.data.topicDefaults?.[key] || {}) };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) {
+        delete next[k as keyof TopicDefaults];
+      } else {
+        (next as Record<string, unknown>)[k] = v;
+      }
+    }
+    if (Object.keys(next).length === 0) {
+      if (this.data.topicDefaults && Object.prototype.hasOwnProperty.call(this.data.topicDefaults, key)) {
+        delete this.data.topicDefaults[key];
+        if (Object.keys(this.data.topicDefaults).length === 0) {
+          delete this.data.topicDefaults;
+        }
+        await this.save();
+      }
+      return null;
+    }
+    if (!this.data.topicDefaults) this.data.topicDefaults = {};
+    this.data.topicDefaults[key] = next;
+    await this.save();
+    return next;
+  }
+
+  public async clearTopicDefaults(chatId: ChatId): Promise<boolean> {
+    const key = String(chatId);
+    if (!this.data.topicDefaults || !Object.prototype.hasOwnProperty.call(this.data.topicDefaults, key)) {
+      return false;
+    }
+    delete this.data.topicDefaults[key];
+    if (Object.keys(this.data.topicDefaults).length === 0) {
+      delete this.data.topicDefaults;
+    }
+    await this.save();
+    return true;
   }
 
   public session(chatId: ChatId): SessionState | null { return this.data.sessions[String(chatId)] || null; }
@@ -31,7 +77,17 @@ export class StateStore {
     // In forum topics, preserveWorkspace defaults to true (preserve workspace bound to topic).
     const keepWorkspace = preserveWorkspace !== undefined ? preserveWorkspace : isTopic;
     if (preserveSettings && existing?.settings) {
-      const { continueSession, newProject, model, effort, orchestratorPlanner, orchestratorExecutor, ...restSettings } = existing.settings;
+      const {
+        continueSession,
+        newProject,
+        model,
+        effort,
+        orchestratorPlanner,
+        orchestratorExecutor,
+        mode,
+        verbose,
+        ...restSettings
+      } = existing.settings;
       if (!keepWorkspace) {
         restSettings.workspace = null;
       }

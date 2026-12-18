@@ -3,14 +3,16 @@ import { isUuid, formatRelativeTime } from "../db.js";
 import { isEffort, isMode, isVerbose, isMenuProfile } from "../config.js";
 import { createMainKeyboard } from "../keyboards.js";
 import { escapeHtml } from "../telegram.js";
-import { settingsFor, saveSettings, type SettingsOutputFormat } from "../domain/settings.js";
+import { isTopicSession, settingsFor, updateSessionSettings, type SettingsOutputFormat } from "../domain/settings.js";
 import { resolveWorkspacePath } from "../domain/workspace.js";
 import {
   backKeyboard,
   button,
   cliOptionsKeyboard,
   cliToolsKeyboard,
+  effortKeyboard,
   menuProfileKeyboard,
+  modeKeyboard,
   modeSandboxKeyboard,
   orchestratorKeyboard,
   sttKeyboard,
@@ -22,6 +24,7 @@ import { orchestratorPanelHtml, sessionInfoHtml } from "../ui/messages.js";
 import { enqueueJob } from "../usecases/enqueue.js";
 import { runCustomAgy } from "../usecases/custom-agy.js";
 import { persistDefaultSettings } from "../usecases/default-settings.js";
+import { resetTopicDefaults, saveTopicDefaults } from "../usecases/topic-defaults.js";
 import { updateBot } from "../usecases/self-update.js";
 import { selectModel, updateOrchestratorSetting, type OrchestratorUpdateAction } from "../usecases/model-selection.js";
 import { cleanupSessionTempFiles } from "../usecases/session-cleanup.js";
@@ -97,6 +100,12 @@ export async function handleCallback(context: AppContext, callback: TelegramCall
     case "setdefault":
       await persistDefaultSettings(context, chatId, messageId);
       return;
+    case "savetopic":
+      await saveTopicDefaults(context, chatId, action.scope, messageId);
+      return;
+    case "resettopic":
+      await resetTopicDefaults(context, chatId, messageId);
+      return;
     case "update-bot":
       await updateBot(context, chatId, messageId);
       return;
@@ -104,7 +113,7 @@ export async function handleCallback(context: AppContext, callback: TelegramCall
       context.queue?.cancelForChat(chatId);
       await cleanupSessionTempFiles(context.config.tempDir, chatId);
       await resetForumTopicNameIfAutoRenamed(context, chatId);
-      const isTopic = Boolean(callback.message?.message_thread_id) || String(chatId).includes(":");
+      const isTopic = isTopicSession(context, chatId);
       await context.state.resetSession(chatId, true, isTopic);
       await context.telegram.editMessageText(chatId, messageId, sessionInfoHtml(context, chatId), { inline_keyboard: [[button("‹ Back to Menu", "menu:main")]] }, "HTML");
       return;
@@ -167,14 +176,16 @@ async function resumeConversation(
     return;
   }
   const currentSession = context.state.session(chatId) || {};
-  settings.continueSession = false;
   await context.state.setSession(chatId, {
     ...currentSession,
     conversationId: summary.conversation_id,
     conversationTitle: summary.display_title,
     conversationStepCount: summary.step_count,
     conversationLastModifiedAt: summary.last_modified_time,
-    settings,
+    settings: {
+      ...(currentSession.settings || {}),
+      continueSession: false,
+    },
     updatedAt: new Date().toISOString(),
   });
   const relativeTime = formatRelativeTime(summary.last_modified_time);
@@ -219,8 +230,8 @@ async function handleCliAction(context: AppContext, chatId: import("../types.js"
 async function toggleSetting(context: AppContext, chatId: import("../types.js").ChatId, messageId: number, option: string): Promise<void> {
   const settings = settingsFor(context, chatId);
   if (option === "autotopic") {
-    settings.autoTopicRename = !settings.autoTopicRename;
-    await saveSettings(context, chatId, settings);
+    const nextAutoTopic = !settings.autoTopicRename;
+    await updateSessionSettings(context, chatId, { autoTopicRename: nextAutoTopic });
     const activeScreen = context.state.session(chatId)?.activeMenuScreen;
     const keyboard = activeScreen === "modesandbox"
       ? modeSandboxKeyboard(context, chatId)
@@ -228,15 +239,18 @@ async function toggleSetting(context: AppContext, chatId: import("../types.js").
     await context.telegram.editMessageText(
       chatId,
       messageId,
-      `🏷️ Auto-topic rename set to ${settings.autoTopicRename ? "On" : "Off"}.`,
+      `🏷️ Auto-topic rename set to ${nextAutoTopic ? "On" : "Off"}.`,
       keyboard
     );
     return;
   }
-  if (option === "continue") settings.continueSession = !settings.continueSession;
-  if (option === "new-project") settings.newProject = !settings.newProject;
-  if (option === "disable-slash") settings.disableSlashCommands = !settings.disableSlashCommands;
-  await saveSettings(context, chatId, settings);
+  const patch: Partial<import("../types.js").SessionSettings> = {};
+  if (option === "continue") patch.continueSession = !settings.continueSession;
+  if (option === "new-project") patch.newProject = !settings.newProject;
+  if (option === "disable-slash") patch.disableSlashCommands = !settings.disableSlashCommands;
+  if (Object.keys(patch).length > 0) {
+    await updateSessionSettings(context, chatId, patch);
+  }
   await context.telegram.editMessageText(chatId, messageId, "CLI options updated.", cliOptionsKeyboard(context, chatId));
 }
 
@@ -245,7 +259,6 @@ function isOutputFormat(value: string): value is SettingsOutputFormat {
 }
 
 async function applySettingChange(context: AppContext, chatId: import("../types.js").ChatId, messageId: number, key: string, value: string): Promise<void> {
-  const settings = settingsFor(context, chatId);
   if (key === "model") {
     const outcome = await selectModel(context, chatId, value);
     if (outcome) {
@@ -264,15 +277,42 @@ async function applySettingChange(context: AppContext, chatId: import("../types.
       return;
     }
   }
-  if (key === "effort" && isEffort(value)) settings.effort = value;
-  if (key === "mode" && isMode(value)) settings.mode = value;
-  if (key === "sandbox" && ["on", "off"].includes(value) && (value === "on" || context.config.agy.allowSandboxDisable || !context.config.agy.sandbox)) settings.sandbox = value === "on";
-  if (key === "output" && isOutputFormat(value)) settings.outputFormat = value;
-  if (key === "verbose" && isVerbose(value)) settings.verbose = value;
+  if (key === "effort" && isEffort(value)) {
+    await updateSessionSettings(context, chatId, { effort: value });
+    if (isTopicSession(context, chatId)) {
+      await context.telegram.editMessageText(chatId, messageId, `Effort set to ${value}.`, effortKeyboard(context, chatId));
+    } else {
+      await showMain(context, chatId, messageId);
+    }
+    return;
+  }
+  if (key === "mode" && isMode(value)) {
+    await updateSessionSettings(context, chatId, { mode: value });
+    if (isTopicSession(context, chatId)) {
+      await context.telegram.editMessageText(chatId, messageId, `Mode set to ${value}.`, modeKeyboard(context, chatId));
+    } else {
+      await showMain(context, chatId, messageId);
+    }
+    return;
+  }
+  if (key === "sandbox" && ["on", "off"].includes(value) && (value === "on" || context.config.agy.allowSandboxDisable || !context.config.agy.sandbox)) {
+    await updateSessionSettings(context, chatId, { sandbox: value === "on" });
+    await showMain(context, chatId, messageId);
+    return;
+  }
+  if (key === "output" && isOutputFormat(value)) {
+    await updateSessionSettings(context, chatId, { outputFormat: value });
+    await context.telegram.editMessageText(chatId, messageId, "Output format updated.", cliOptionsKeyboard(context, chatId));
+    return;
+  }
+  if (key === "verbose" && isVerbose(value)) {
+    await updateSessionSettings(context, chatId, { verbose: value });
+    await context.telegram.editMessageText(chatId, messageId, `Verbose level set to ${value}.`, verboseKeyboard(context, chatId));
+    return;
+  }
   if (key === "ws" || key === "workspace") {
     if (value === "clear" || value === "default" || value === "reset") {
-      settings.workspace = null;
-      await saveSettings(context, chatId, settings);
+      await updateSessionSettings(context, chatId, { workspace: null });
       await context.state.resetSession(chatId, true, false);
       await context.telegram.editMessageText(
         chatId,
@@ -294,8 +334,7 @@ async function applySettingChange(context: AppContext, chatId: import("../types.
       );
       return;
     }
-    settings.workspace = resolution.resolvedPath;
-    await saveSettings(context, chatId, settings);
+    await updateSessionSettings(context, chatId, { workspace: resolution.resolvedPath });
     await context.state.resetSession(chatId, true, true);
     await context.telegram.editMessageText(
       chatId,
@@ -308,8 +347,7 @@ async function applySettingChange(context: AppContext, chatId: import("../types.
   }
   if (key === "stt:provider") {
     if (value === "whisper-local" || value === "gemini" || value === "agy" || value === "none") {
-      settings.sttProvider = value;
-      await saveSettings(context, chatId, settings);
+      await updateSessionSettings(context, chatId, { sttProvider: value });
       if (value === "whisper-local") {
         void warmupWhisperLocal(context.config);
       }
@@ -322,39 +360,31 @@ async function applySettingChange(context: AppContext, chatId: import("../types.
     }
   }
   if (key === "stt:whisper") {
-    settings.sttWhisperModel = value;
-    await saveSettings(context, chatId, settings);
+    await updateSessionSettings(context, chatId, { sttWhisperModel: value });
     await context.telegram.editMessageText(chatId, messageId, `🧠 Whisper STT model set to <b>${escapeHtml(value)}</b>.`, sttKeyboard(context, chatId), "HTML");
     return;
   }
   if (key === "stt:lang") {
-    settings.sttLang = value;
-    await saveSettings(context, chatId, settings);
+    await updateSessionSettings(context, chatId, { sttLang: value });
     await context.telegram.editMessageText(chatId, messageId, `🌐 STT language set to <b>${escapeHtml(value)}</b>.`, sttKeyboard(context, chatId), "HTML");
     return;
   }
   if (key === "tts:mode") {
     if (["off", "voice-only", "voice-and-text", "auto"].includes(value)) {
-      settings.ttsMode = value as any;
-      await saveSettings(context, chatId, settings);
+      await updateSessionSettings(context, chatId, { ttsMode: value as any });
       await context.telegram.editMessageText(chatId, messageId, `🔊 TTS mode set to <b>${value}</b>.`, ttsKeyboard(context, chatId), "HTML");
       return;
     }
   }
   if (key === "profile" && isMenuProfile(value)) {
-    settings.menuProfile = value;
-    await saveSettings(context, chatId, settings);
+    await updateSessionSettings(context, chatId, { menuProfile: value });
     await showMain(context, chatId, messageId);
     return;
   }
   if (key === "tts:voice") {
-    settings.ttsVoice = value;
-    await saveSettings(context, chatId, settings);
+    await updateSessionSettings(context, chatId, { ttsVoice: value });
     await context.telegram.editMessageText(chatId, messageId, `🗣️ TTS voice set to <b>${escapeHtml(value)}</b>.`, ttsKeyboard(context, chatId), "HTML");
     return;
   }
-  await saveSettings(context, chatId, settings);
-  if (key === "output") await context.telegram.editMessageText(chatId, messageId, "Output format updated.", cliOptionsKeyboard(context, chatId));
-  else if (key === "verbose") await context.telegram.editMessageText(chatId, messageId, `Verbose level set to ${value}.`, verboseKeyboard(context, chatId));
-  else await showMain(context, chatId, messageId);
+  await showMain(context, chatId, messageId);
 }

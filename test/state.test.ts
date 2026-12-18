@@ -35,7 +35,9 @@ test("resetSession removes conversation history and resets model/effort while pr
       effort: "low",
       orchestratorPlanner: "gemini-4-neon-xhigh",
       orchestratorExecutor: "gemini-4-hydrogen-xhigh",
+      mode: "accept-edits",
       verbose: "compact",
+      agent: "reviewer",
       continueSession: true,
       newProject: true,
     },
@@ -45,14 +47,16 @@ test("resetSession removes conversation history and resets model/effort while pr
 
   await state.resetSession("456");
   assert.equal(state.session("456")?.conversationId, undefined);
-  // model, effort, and orchestrator pairing should be reset so defaults apply
+  // model, effort, mode, verbose, and orchestrator pairing should be reset so topic/global defaults apply
   assert.equal(state.session("456")?.settings?.model, undefined);
   assert.equal(state.session("456")?.settings?.effort, undefined);
   assert.equal(state.session("456")?.settings?.orchestratorPlanner, undefined);
   assert.equal(state.session("456")?.settings?.orchestratorExecutor, undefined);
+  assert.equal(state.session("456")?.settings?.mode, undefined);
+  assert.equal(state.session("456")?.settings?.verbose, undefined);
   assert.equal(state.session("456")?.settings?.continueSession, false);
   assert.equal(state.session("456")?.settings?.newProject, false);
-  assert.equal(state.session("456")?.settings?.verbose, "compact");
+  assert.equal(state.session("456")?.settings?.agent, "reviewer");
 
   await state.resetSession("456", false);
   assert.equal(state.session("456"), null);
