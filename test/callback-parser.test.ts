@@ -45,7 +45,7 @@ test("callback parser decodes every wire format the keyboards emit", () => {
   assert.deepEqual(parseCallbackAction("menu:profile"), { kind: "menu", menu: "profile", page: 0 });
   assert.deepEqual(parseCallbackAction("set:profile:dev"), { kind: "set", key: "profile", value: "dev" });
   assert.deepEqual(parseCallbackAction("action:dismiss"), { kind: "dismiss" });
-  assert.deepEqual(parseCallbackAction("prompt:Details prüfen"), { kind: "prompt", text: "Details prüfen" });
+  assert.deepEqual(parseCallbackAction("prompt:Check details"), { kind: "prompt", text: "Check details" });
   assert.deepEqual(parseCallbackAction("cron:list:chat"), { kind: "cron-list", scope: "chat" });
   assert.deepEqual(parseCallbackAction("cron:list:all"), { kind: "cron-list", scope: "all" });
   assert.deepEqual(parseCallbackAction("cron:run:abc12345:chat"), { kind: "cron-run", jobId: "abc12345", scope: "chat" });
@@ -96,7 +96,7 @@ test("callback parser/serializer round-trips without loss", () => {
     "toggle:continue",
     "set:model:x-low",
     "action:dismiss",
-    "prompt:Logs und Status prüfen",
+    "prompt:Check logs and status",
     "cron:list:chat",
     "cron:list:all",
     "cron:run:abc12345:chat",
