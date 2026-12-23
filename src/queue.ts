@@ -6,6 +6,8 @@ export interface QueueJob {
   kind?: "prompt" | "usage" | "credits" | "context" | "compact" | "btw" | "cron";
   followUp?: "usage" | "context";
   priority?: "normal" | "low";
+  silent?: boolean;
+  autoCompactTrigger?: "threshold" | "idle";
   queueKey?: string;
   cronJobId?: string;
   cronExecute?: (isCancelled: () => boolean) => Promise<void>;
@@ -151,6 +153,21 @@ export class JobQueue {
   public pendingForChat(chatId: ChatId): QueueJob[] {
     const key = String(chatId);
     return this.pending.filter((job) => jobKey(job) === key);
+  }
+
+  public removePendingSilentCompactions(chatId: ChatId): number {
+    const key = String(chatId);
+    const before = this.pending.length;
+    const kept: QueueJob[] = [];
+    for (const job of this.pending) {
+      if (jobKey(job) === key && job.kind === "compact" && job.silent === true) {
+        job.onDrop?.();
+      } else {
+        kept.push(job);
+      }
+    }
+    this.pending.splice(0, this.pending.length, ...kept);
+    return before - this.pending.length;
   }
 
   public statusForChat(chatId: ChatId): QueueStatus {

@@ -67,6 +67,21 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       autoTopicModel: (env.TELEGRAM_AUTO_TOPIC_MODEL || "").trim() || undefined,
       topicResetPrefix: (env.TELEGRAM_TOPIC_RESET_PREFIX || "").trim() || undefined,
       enableTopics: booleanFrom(env, "TELEGRAM_ENABLE_TOPICS", false),
+      autoCompactDefault: booleanFrom(env, "AUTO_COMPACT_DEFAULT", false),
+      autoCompactThresholdPct: clampAutoCompactThresholdPct(
+        positiveIntegerFrom(env, "AUTO_COMPACT_THRESHOLD_PCT", DEFAULT_AUTO_COMPACT_THRESHOLD_PCT)
+      ),
+      autoCompactIdleMinutes: clampAutoCompactIdleMinutes(
+        nonNegativeIntegerFrom(env, "AUTO_COMPACT_IDLE_MINUTES", DEFAULT_AUTO_COMPACT_IDLE_MINUTES)
+      ),
+      autoCompactIdleMinPct: clampAutoCompactIdleMinPct(
+        positiveIntegerFrom(env, "AUTO_COMPACT_IDLE_MIN_PCT", DEFAULT_AUTO_COMPACT_IDLE_MIN_PCT)
+      ),
+      autoCompactSweepIntervalMin: positiveIntegerFrom(
+        env,
+        "AUTO_COMPACT_SWEEP_INTERVAL_MIN",
+        DEFAULT_AUTO_COMPACT_SWEEP_INTERVAL_MIN
+      ),
     },
     agy: {
       bin: (env.AGY_BIN || "/root/.local/bin/agy").trim(), workspace, project: (env.AGY_PROJECT || "").trim(), mode,
@@ -112,6 +127,23 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     tempDir: (env.TEMP_DIR || "/var/lib/agy-telegram/tmp").trim(), logLevel: (env.LOG_LEVEL || "info").trim(),
     envFile: (env.ENV_FILE || env.AGY_ENV_FILE || path.join(os.homedir() || process.env.HOME || "/var/lib/agybot", ".config/agy-telegram/.env")).trim(),
   };
+}
+
+export const DEFAULT_AUTO_COMPACT_THRESHOLD_PCT = 65;
+export const DEFAULT_AUTO_COMPACT_IDLE_MINUTES = 180;
+export const DEFAULT_AUTO_COMPACT_IDLE_MIN_PCT = 30;
+export const DEFAULT_AUTO_COMPACT_SWEEP_INTERVAL_MIN = 15;
+
+export function clampAutoCompactThresholdPct(value: number): number {
+  return Math.min(90, Math.max(40, Math.round(value)));
+}
+
+export function clampAutoCompactIdleMinutes(value: number): number {
+  return value <= 0 ? 0 : Math.min(1440, Math.max(15, Math.round(value)));
+}
+
+export function clampAutoCompactIdleMinPct(value: number): number {
+  return Math.min(80, Math.max(15, Math.round(value)));
 }
 
 export function isMode(value: string): value is "plan" | "accept-edits" { return value === "plan" || value === "accept-edits"; }
@@ -160,6 +192,14 @@ function positiveIntegerFrom(env: Record<string, string | undefined>, name: stri
   if (!raw) return fallback;
   const value = Number.parseInt(raw, 10);
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
+  return value;
+}
+
+function nonNegativeIntegerFrom(env: Record<string, string | undefined>, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${name} must be a non-negative integer`);
   return value;
 }
 

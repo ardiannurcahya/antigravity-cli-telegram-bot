@@ -15,6 +15,7 @@ import { defaultSubagentPoller } from "./usecases/subagent-poller.js";
 import { restartNoticePath } from "./usecases/self-update.js";
 import { handleUpdate } from "./router/updates.js";
 import { cleanupStaleTempFiles } from "./usecases/session-cleanup.js";
+import { AutoCompactSweeper } from "./usecases/auto-compact.js";
 import type { TelegramUpdate } from "./types.js";
 
 /**
@@ -55,7 +56,18 @@ export function createAppServices(base: BaseServices): AppContext {
       },
     });
   }
+  const sweepIntervalMin = base.config.telegram.autoCompactSweepIntervalMin ?? 15;
+  services.autoCompactSweeper = new AutoCompactSweeper(services, sweepIntervalMin * 60_000);
   return services;
+}
+
+/**
+ * Stops the background idle auto-compaction sweeper.
+ */
+export function shutdownAutoCompact(
+  context: Pick<AppContext, "autoCompactSweeper">
+): void {
+  context.autoCompactSweeper?.stop();
 }
 
 /**
@@ -63,8 +75,9 @@ export function createAppServices(base: BaseServices): AppContext {
  * `cron:*` controllers, and clears in-memory pending confirmations on shutdown.
  */
 export function shutdownCronServices(
-  context: Pick<AppContext, "cron" | "queue" | "controllers" | "pendingCronConfirmations">
+  context: Pick<AppContext, "cron" | "queue" | "controllers" | "pendingCronConfirmations" | "autoCompactSweeper">
 ): void {
+  context.autoCompactSweeper?.stop();
   context.cron?.stop();
   context.queue?.cancelByPrefix("cron:");
   for (const [key, controller] of context.controllers) {
@@ -100,6 +113,7 @@ const BOT_COMMANDS: Array<{ command: string; description: string }> = [
   { command: "autotopic", description: "Toggle dynamic 1-emoji topic renaming (on/off)" },
   { command: "learn", description: "Learn reusable rules/skills from recent chat" },
   { command: "compact", description: "Compact context and create state snapshot to save tokens" },
+  { command: "autocompact", description: "Configure silent auto-compaction (on [pct] [idle_min] | off)" },
   { command: "btw", description: "Ask a side question without polluting session history" },
   { command: "fork", description: "Clone current conversation into a new branch" },
   { command: "rewind", description: "Roll back conversation history by N turns" },
@@ -249,6 +263,9 @@ export function createBot(context: AppContext): { start(): Promise<void>; handle
         console.error(`cron.start failed: ${(error as Error).message}`);
       });
     }
+
+    // 4. Start periodic idle auto-compaction sweeper
+    context.autoCompactSweeper?.start();
 
     while (true) {
       try {

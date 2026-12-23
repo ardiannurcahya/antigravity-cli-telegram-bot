@@ -1,4 +1,54 @@
-import type { Usage } from "../types.js";
+import { getModelMaxContext } from "../models.js";
+import type { SessionState, Usage } from "../types.js";
+import { parseTokenValue } from "./report-text.js";
+
+export interface ResolvedSessionContextMetrics {
+  tokens: number | null;
+  maxTokens: number;
+  percentage: number | undefined;
+  source: "context_tokens" | "usage_fallback" | "stored_percentage" | "none";
+}
+
+/** Resolve active context tokens and percentage against the target model's context window. */
+export function resolveSessionContextMetrics(
+  session: SessionState | null | undefined,
+  modelId?: string | null
+): ResolvedSessionContextMetrics {
+  const resolvedModelId = modelId ?? session?.lastRun?.model ?? null;
+  const maxTokens = getModelMaxContext(resolvedModelId);
+
+  if (!session) {
+    return { tokens: null, maxTokens, percentage: undefined, source: "none" };
+  }
+
+  if (session.contextTokens) {
+    const parsedTokens = parseTokenValue(session.contextTokens);
+    const percentage = parsedTokens != null && maxTokens > 0
+      ? Math.min(100, Math.round((parsedTokens / maxTokens) * 100))
+      : (typeof session.contextPercentage === "number" && Number.isFinite(session.contextPercentage)
+        ? Math.min(100, Math.max(0, Math.round(session.contextPercentage)))
+        : undefined);
+    return { tokens: parsedTokens, maxTokens, percentage, source: "context_tokens" };
+  }
+
+  const lastUsage = session.lastRun?.usage;
+  const fallbackTokens = (lastUsage?.input_tokens || 0) + (lastUsage?.cache_read_tokens || 0);
+  if (fallbackTokens > 0) {
+    const percentage = maxTokens > 0 ? Math.min(100, Math.round((fallbackTokens / maxTokens) * 100)) : undefined;
+    return { tokens: fallbackTokens, maxTokens, percentage, source: "usage_fallback" };
+  }
+
+  if (typeof session.contextPercentage === "number" && Number.isFinite(session.contextPercentage)) {
+    return {
+      tokens: null,
+      maxTokens,
+      percentage: Math.min(100, Math.max(0, Math.round(session.contextPercentage))),
+      source: "stored_percentage",
+    };
+  }
+
+  return { tokens: null, maxTokens, percentage: undefined, source: "none" };
+}
 
 export function addUsage(previous: Usage | null | undefined, current: Usage | null): Usage | null {
   if (!current) return previous || null;
