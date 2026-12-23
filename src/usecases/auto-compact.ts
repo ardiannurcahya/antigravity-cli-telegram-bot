@@ -10,6 +10,7 @@ import type { AppContext } from "../context.js";
 import { controllerKey, isSessionBusy } from "../context.js";
 import { formatRelativeTime } from "../db.js";
 import { isTopicSession, resolveSettingsWithSources, settingsFor, updateSessionSettings } from "../domain/settings.js";
+import { resolveSessionContextMetrics } from "../domain/usage-math.js";
 import { escapeHtml } from "../telegram.js";
 import type { ChatId, SessionSettings, TopicDefaults } from "../types.js";
 
@@ -73,7 +74,10 @@ export function evaluateAutoCompactEligibility(input: AutoCompactEvaluationInput
     return { eligible: false, reason: "anti_loop_no_user_turn" };
   }
 
-  const pct = typeof input.contextPercentage === "number" ? input.contextPercentage : session.contextPercentage;
+  const resolvedContext = resolveSessionContextMetrics(session, settings.model);
+  const pct = typeof input.contextPercentage === "number" && Number.isFinite(input.contextPercentage)
+    ? input.contextPercentage
+    : resolvedContext.percentage;
   if (typeof pct !== "number" || !Number.isFinite(pct)) {
     return { eligible: false, reason: "missing_context_pct" };
   }

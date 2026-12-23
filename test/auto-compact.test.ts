@@ -513,3 +513,85 @@ test("AutoCompactSweeper lifecycle starts and stops cleanly", () => {
     h.cleanup();
   }
 });
+
+test("evaluateAutoCompactEligibility and idle sweep recompute percentage after model switch", async () => {
+  const h = createHarness({ TELEGRAM_ENABLE_TOPICS: "1" });
+  try {
+    const ctx = asAppContext(h);
+    const now = Date.now();
+    const idleTs = now - 200 * 60_000;
+
+    // 150k tokens on 1M model (stale 15%) switched to 200k Claude model -> 75% (>= 65% threshold)
+    const chatToSmall = "-10010:90";
+    await h.state.setTopicDefaults(chatToSmall, { autoCompact: true, model: "claude-sonnet-5-5-high" });
+    await h.state.setSession(chatToSmall, {
+      conversationId: "conv-model-switch-1",
+      contextTokens: "150k",
+      contextPercentage: 15,
+      conversationLastModifiedAt: idleTs,
+    });
+    const toSmallRes = evaluateAutoCompactEligibility({ context: ctx, chatId: chatToSmall, trigger: "threshold", now });
+    assert.equal(toSmallRes.eligible, true);
+
+    // 150k tokens on 200k model (stale 75%) switched to 1M Gemini model -> 15% (< 65% threshold and < 30% idle min)
+    const chatToLarge = "-10010:91";
+    await h.state.setTopicDefaults(chatToLarge, { autoCompact: true, model: "gemini-4-neon-high" });
+    await h.state.setSession(chatToLarge, {
+      conversationId: "conv-model-switch-2",
+      contextTokens: "150k",
+      contextPercentage: 75,
+      conversationLastModifiedAt: idleTs,
+    });
+    const toLargeThreshold = evaluateAutoCompactEligibility({ context: ctx, chatId: chatToLarge, trigger: "threshold", now });
+    assert.equal(toLargeThreshold.eligible, false);
+    assert.equal(toLargeThreshold.reason, "below_threshold");
+
+    const toLargeIdle = evaluateAutoCompactEligibility({ context: ctx, chatId: chatToLarge, trigger: "idle", now });
+    assert.equal(toLargeIdle.eligible, false);
+    assert.equal(toLargeIdle.reason, "below_idle_min_pct");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("runCompactionJob returns boolean in silent mode and never calls replyWithHtml", async () => {
+  const h = createHarness();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-silent-ret-"));
+  try {
+    const ctx = asAppContext(h);
+    const chatId = 9091;
+    const controller = new AbortController();
+
+    const missing = await runCompactionJob(ctx, { chatId, kind: "compact", silent: true }, controller, () => false);
+    assert.equal(missing, false);
+    assert.equal(h.telegram.sentTexts().length, 0);
+
+    const mockBin = path.join(dir, "mock-agy.js");
+    fs.writeFileSync(
+      mockBin,
+      `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const pIdx = args.indexOf("--print");
+const prompt = pIdx >= 0 ? args[pIdx + 1] : "";
+if (prompt.includes("Synthesize our active task state")) {
+  console.log(JSON.stringify({ event: "result", result: { conversation_id: "conv-s1", response: "Goal: Test\\n• Status: Ok\\n• Next: Done", usage: { input_tokens: 10000 } } }));
+} else {
+  console.log(JSON.stringify({ event: "result", result: { conversation_id: "conv-s2", response: "Ready.", usage: { input_tokens: 2000 } } }));
+}
+`,
+      { mode: 0o755 }
+    );
+    h.config.agy.bin = mockBin;
+    await h.state.setSession(chatId, {
+      conversationId: "conv-s1",
+      settings: { model: "gemini-4-neon-high", workspace: h.config.agy.workspace },
+    });
+
+    const ok = await runCompactionJob(ctx, { chatId, kind: "compact", silent: true }, controller, () => false);
+    assert.equal(ok, true);
+    assert.equal(h.telegram.sentTexts().length, 0);
+  } finally {
+    h.cleanup();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

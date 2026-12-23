@@ -8,7 +8,7 @@ import { cleanupSessionTempFiles } from "./session-cleanup.js";
 import { createMainKeyboard } from "../keyboards.js";
 import { reply, replyWithHtml, replyWithFormattedResponse } from "../ui/reply.js";
 import { escapeHtml } from "../telegram.js";
-import { getActiveModels } from "../models.js";
+import { getModelMaxContext } from "../models.js";
 import { refreshActiveMenu } from "../ui/screens.js";
 
 function createCompactionProgressReporter(
@@ -418,7 +418,7 @@ export async function runCompactionJob(
 
     const afterTokensCount = rehydrationResult.activeInputTokens ?? rehydrationResult.usage?.input_tokens ?? rehydrationResult.usage?.total_tokens;
     const afterTokensStr = formatTokenCount(afterTokensCount);
-    const maxTokens = getActiveModels().find((m) => m.id === (rehydrationResult.model || settings.model))?.maxContextWindow || 1_000_000;
+    const maxTokens = getModelMaxContext(rehydrationResult.model || settings.model || null);
     const newPercentage = afterTokensCount ? Math.min(100, Math.round((afterTokensCount / maxTokens) * 100)) : undefined;
 
     // Atomic commit: reset previous session artifacts and activate new conversation

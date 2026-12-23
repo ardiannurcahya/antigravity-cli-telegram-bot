@@ -4,14 +4,14 @@ import path from "node:path";
 import type { AppContext } from "../context.js";
 import { controllerKey } from "../context.js";
 import { createMainKeyboard } from "../keyboards.js";
-import { modelLabel, getActiveModels } from "../models.js";
+import { getModelMaxContext, modelLabel } from "../models.js";
 import { formatModelDisplay, isOrchestratorModel } from "../domain/orchestrator.js";
 import type { QueueJob } from "../queue.js";
 import { escapeHtml, findReferencedMediaFiles, formatTelegramHtml } from "../telegram.js";
 import { formatStepUpdate, runAgy } from "../agy-runner.js";
 import { getUsageQuota, parseContext, parseContextMetrics, parseCredits, parseUsageQuota, parseTokenValue, runPtyCommand } from "../pty-runner.js";
 import { settingsFor } from "../domain/settings.js";
-import { addUsage, formatTokenCount } from "../domain/usage-math.js";
+import { addUsage, formatTokenCount, resolveSessionContextMetrics } from "../domain/usage-math.js";
 import { buildTelemetryQuoteBlock } from "../domain/telemetry.js";
 import { formatThreadContextSection } from "../domain/quota-report.js";
 import { reply, replyWithFormattedResponse, replyWithHtml, type SentMessage } from "../ui/reply.js";
@@ -369,7 +369,7 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
       ? localPromptTokens
       : (result.activeInputTokens ?? result.usage?.input_tokens ?? result.usage?.total_tokens);
     const formattedTokens = formatTokenCount(initialActiveTokens);
-    const maxTokens = getActiveModels().find((m) => m.id === (result.model || settings.model))?.maxContextWindow || 1_000_000;
+    const maxTokens = getModelMaxContext(result.model || settings.model || null);
     const initialContextPct = initialActiveTokens ? Math.min(100, Math.round((initialActiveTokens / maxTokens) * 100)) : undefined;
 
     const cumulativeUsage = addUsage(latestSession?.usageTotals, result.usage);
@@ -455,7 +455,9 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
         if (priorSessionTokens != null && priorSessionTokens > 0) {
           resolvedTokens = priorSessionTokens;
           resolvedMax = maxTokens;
-          resolvedPct = latestSession?.contextPercentage;
+          resolvedPct = maxTokens > 0
+            ? Math.min(100, Math.round((priorSessionTokens / maxTokens) * 100))
+            : latestSession?.contextPercentage;
         } else {
           const fallback = localPromptTokens > 0
             ? localPromptTokens
@@ -717,7 +719,9 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
       const resolvedAfterProbe = getResolvedActiveMetrics();
       postTurnAutoCompactArgs = {
         chatId: job.chatId,
-        contextPercentage: resolvedAfterProbe.pct ?? context.state.session(job.chatId)?.contextPercentage,
+        contextPercentage:
+          resolvedAfterProbe.pct ??
+          resolveSessionContextMetrics(context.state.session(job.chatId), result.model || settings.model).percentage,
         isSubagentWaiting: Boolean(result.subagentState?.isWaitingTurn),
       };
     }
