@@ -231,6 +231,20 @@ test("isolates intermediate waiting turns followed by system messages without in
   assert.equal(parsed.toolCalls, 1);
 });
 
+test("deduplicates repeated tool step_update events sharing the same step_index", () => {
+  const stdout = [
+    JSON.stringify({ event: "init", conversation_id: "conv-dedupe" }),
+    JSON.stringify({ event: "step_update", step_update: { step_index: 10, step_type: "tool", tool_info: { name: "run_command", status: "running" } } }),
+    JSON.stringify({ event: "step_update", step_update: { step_index: 10, step_type: "tool", tool_info: { name: "run_command", status: "done" } } }),
+    JSON.stringify({ event: "step_update", step_update: { step_index: 11, step_type: "tool", tool_info: { name: "read_file", status: "running" } } }),
+    JSON.stringify({ event: "step_update", step_update: { step_index: 11, step_type: "tool", tool_info: { name: "read_file", status: "done" } } }),
+    JSON.stringify({ event: "step_update", step_update: { step_index: 12, step_type: "agent_response", text_delta: "Done." } }),
+    JSON.stringify({ event: "result", result: { conversation_id: "conv-dedupe", status: "SUCCESS", response: "Done." } }),
+  ].join("\n");
+  const parsed = parseStreamOutput(stdout);
+  assert.equal(parsed.toolCalls, 2);
+});
+
 test("parseStreamOutput preserves activeInputTokens from the last LLM turn instead of cumulative usage", () => {
   const stdout = [
     JSON.stringify({ event: "init", conversation_id: "conv-tokens" }),
