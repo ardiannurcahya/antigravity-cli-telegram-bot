@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JobQueue } from "../src/queue.js";
+import { JobQueue, type QueueJob } from "../src/queue.js";
+import { enqueueJob } from "../src/usecases/enqueue.js";
+import type { AppContext } from "../src/context.js";
 
 test("processes one job at a time and preserves queue order", async () => {
   const seen: string[] = []; let release!: () => void; const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -142,4 +144,20 @@ test("cancelByPrefix drops queued cron jobs, cancels active cron jobs, and prese
   releaseCron();
   releaseManual();
   await new Promise((resolve) => setTimeout(resolve, 20));
+});
+
+test("enqueueJob preserves followUp on queued jobs", async () => {
+  const enqueued: QueueJob[] = [];
+  const queue = new JobQueue(4, async (job) => { enqueued.push(job); });
+  const fakeContext = {
+    queue,
+    config: { telegram: { autoInterrupt: false } },
+  } as unknown as AppContext;
+
+  enqueueJob(fakeContext, 123, { kind: "compact", followUp: "usage" });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(enqueued.length, 1);
+  assert.equal(enqueued[0]?.kind, "compact");
+  assert.equal(enqueued[0]?.followUp, "usage");
 });

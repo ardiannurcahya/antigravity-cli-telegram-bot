@@ -13,9 +13,10 @@ import { getUsageQuota, parseContext, parseContextMetrics, parseCredits, parseUs
 import { settingsFor } from "../domain/settings.js";
 import { addUsage, formatTokenCount } from "../domain/usage-math.js";
 import { buildTelemetryQuoteBlock } from "../domain/telemetry.js";
+import { formatThreadContextSection } from "../domain/quota-report.js";
 import { reply, replyWithFormattedResponse, replyWithHtml, type SentMessage } from "../ui/reply.js";
 import { usageText } from "../ui/messages.js";
-import { contextActionsKeyboard } from "../ui/inline-keyboards.js";
+import { contextActionsKeyboard, usageActionsKeyboard } from "../ui/inline-keyboards.js";
 import { refreshActiveMenu } from "../ui/screens.js";
 import { runCompactionJob } from "./compaction.js";
 import { runBtwJob } from "./btw-command.js";
@@ -89,6 +90,10 @@ async function runPtyReportJob(context: AppContext, job: QueueJob & { kind: PtyR
         signal: controller.signal,
       });
       if (isCancelled()) return;
+      const threadContext = formatThreadContextSection(session, settings.model);
+      if (threadContext) {
+        formatted = `${formatted}\n\n${threadContext}`;
+      }
     } else {
       const output = await runPtyCommand(effectiveAgyConfig, spec.ptyCommand, {
         conversationId: spec.conversationId?.(session),
@@ -111,7 +116,9 @@ async function runPtyReportJob(context: AppContext, job: QueueJob & { kind: PtyR
     if (progressMessage) await context.telegram.editMessageText(job.chatId, progressMessage.message_id, spec.doneMessage).catch(() => undefined);
     const replyMarkup = job.kind === "context"
       ? contextActionsKeyboard()
-      : createMainKeyboard(settingsFor(context, job.chatId));
+      : job.kind === "usage"
+        ? usageActionsKeyboard(Boolean(session?.conversationId))
+        : createMainKeyboard(settingsFor(context, job.chatId));
     await replyWithHtml(context, job.chatId, formatted, replyMarkup);
   } catch (error) {
     if (!isCancelled()) {
@@ -135,8 +142,14 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
   let progressMessage: { message_id: number } | null = null;
 
   if (job.kind === "compact") {
-    await runCompactionJob(context, job, controller, isCancelled);
-    context.controllers.delete(controllerKey("prompt", job.chatId));
+    try {
+      const compacted = await runCompactionJob(context, job, controller, isCancelled);
+      if (compacted && (job.followUp === "usage" || job.followUp === "context") && !isCancelled() && !controller.signal.aborted) {
+        await runPtyReportJob(context, { ...job, kind: job.followUp, followUp: undefined }, controller, isCancelled);
+      }
+    } finally {
+      context.controllers.delete(controllerKey("prompt", job.chatId));
+    }
     return;
   }
 

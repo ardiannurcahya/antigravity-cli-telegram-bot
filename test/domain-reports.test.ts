@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   extractQuota,
+  formatThreadContextSection,
   renderQuota,
   parseUsageQuota,
   sectionHasLimits,
@@ -211,4 +212,100 @@ test("context metrics: tolerant of commas and k/M units; never throws", () => {
     percentage: 14,
   });
   assert.deepEqual(parseContextMetrics("no tokens here"), {});
+});
+
+test("formatThreadContextSection renders active context consumption and fallback states", () => {
+  assert.equal(
+    formatThreadContextSection(null, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: No active conversation"
+  );
+  assert.equal(
+    formatThreadContextSection({ contextTokens: "150k" }, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: No active conversation"
+  );
+  assert.equal(
+    formatThreadContextSection({ conversationId: "conv-1" }, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: Not yet measured"
+  );
+  assert.equal(
+    formatThreadContextSection(
+      { conversationId: "conv-1", contextTokens: "42,500", contextPercentage: 4 },
+      "gemini-2.5-pro"
+    ),
+    "<b>Thread Context</b>\n• Active: 🟢 42.5k / 1M (4%)"
+  );
+  assert.equal(
+    formatThreadContextSection(
+      { conversationId: "conv-1", contextTokens: "150k", contextPercentage: 75 },
+      "claude-sonnet-4"
+    ),
+    "<b>Thread Context</b>\n• Active: 🔴 150k / 200k (75%)"
+  );
+  // Recomputes percentage after model switch (stale 75% from 200k model -> 15% on 1M model)
+  assert.equal(
+    formatThreadContextSection(
+      { conversationId: "conv-1", contextTokens: "150k", contextPercentage: 75 },
+      "gemini-2.5-pro"
+    ),
+    "<b>Thread Context</b>\n• Active: 🟢 150k / 1M (15%)"
+  );
+  // Falls back to session.lastRun.model when modelId is omitted
+  assert.equal(
+    formatThreadContextSection(
+      {
+        conversationId: "conv-1",
+        contextTokens: "150k",
+        lastRun: {
+          model: "claude-sonnet-4",
+          durationMs: 1000,
+          numTurns: 1,
+          toolCalls: 0,
+          status: "completed",
+          completedAt: "2026-12-15T08:00:00Z",
+        },
+      },
+      null
+    ),
+    "<b>Thread Context</b>\n• Active: 🔴 150k / 200k (75%)"
+  );
+  // Threshold boundaries: 39 -> green, 40 -> yellow, 70 -> yellow, 71 -> red
+  assert.equal(
+    formatThreadContextSection({ conversationId: "conv-1", contextTokens: "390k" }, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: 🟢 390k / 1M (39%)"
+  );
+  assert.equal(
+    formatThreadContextSection({ conversationId: "conv-1", contextTokens: "400k" }, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: 🟡 400k / 1M (40%)"
+  );
+  assert.equal(
+    formatThreadContextSection({ conversationId: "conv-1", contextTokens: "700k" }, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: 🟡 700k / 1M (70%)"
+  );
+  assert.equal(
+    formatThreadContextSection({ conversationId: "conv-1", contextTokens: "710k" }, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: 🔴 710k / 1M (71%)"
+  );
+  // Escapes raw HTML in unparsable contextTokens
+  assert.equal(
+    formatThreadContextSection({ conversationId: "conv-1", contextTokens: "<script>alert(1)</script>" }, "gemini-2.5-pro"),
+    "<b>Thread Context</b>\n• Active: &lt;script&gt;alert(1)&lt;/script&gt; / 1M"
+  );
+  assert.equal(
+    formatThreadContextSection(
+      {
+        conversationId: "conv-1",
+        lastRun: {
+          model: "gemini-2.5-pro",
+          usage: { input_tokens: 10_000, cache_read_tokens: 490_000 },
+          durationMs: 1000,
+          numTurns: 1,
+          toolCalls: 0,
+          status: "completed",
+          completedAt: "2026-12-15T08:00:00Z",
+        },
+      },
+      "gemini-2.5-pro"
+    ),
+    "<b>Thread Context</b>\n• Active: 🟡 500k / 1M (50%)"
+  );
 });

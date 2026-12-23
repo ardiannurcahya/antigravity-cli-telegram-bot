@@ -19,9 +19,20 @@ export function backKeyboard(): InlineKeyboardMarkup { return { inline_keyboard:
 export function contextActionsKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [button("🗜️ Compact Context", "action:compact"), button("🔄 Refresh", "action:context")],
+      [button("🗜️ Compact Context", "action:compact:context"), button("🔄 Refresh", "action:context")],
       [button("🔀 Fork Session", "action:fork"), button("⏪ Rewind 1 Turn", "action:rewind")],
     ],
+  };
+}
+
+export function usageActionsKeyboard(hasConversation = true): InlineKeyboardMarkup {
+  const row: InlineButton[] = [];
+  if (hasConversation) {
+    row.push(button("🗜️ Compact Context", "action:compact:usage"));
+  }
+  row.push(button("🔄 Refresh", "action:usage"));
+  return {
+    inline_keyboard: [row],
   };
 }
 

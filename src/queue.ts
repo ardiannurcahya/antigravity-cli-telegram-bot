@@ -4,6 +4,7 @@ export interface QueueJob {
   chatId: ChatId;
   prompt?: string;
   kind?: "prompt" | "usage" | "credits" | "context" | "compact" | "btw" | "cron";
+  followUp?: "usage" | "context";
   priority?: "normal" | "low";
   queueKey?: string;
   cronJobId?: string;
