@@ -532,5 +532,189 @@ test("extractCompactionSummary extracts structured goal and bullet points cleanl
   assert.equal(res2.bulletPoints.length, 2);
 });
 
+async function writeMockCompactionBin(name: string): Promise<string> {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const os = await import("node:os");
+  const mockScript = path.join(os.tmpdir(), `${name}-${Date.now()}-${Math.random().toString(36).slice(2)}.js`);
+  const scriptContent = `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const printIndex = args.indexOf("--print");
+const prompt = printIndex >= 0 ? args[printIndex + 1] : "";
+
+if (prompt.includes("Synthesize our active task state")) {
+  console.log(JSON.stringify({
+    event: "result",
+    result: {
+      conversation_id: "conv-synth-1",
+      response: "Goal: Resume work\\n• Next: check report",
+      usage: { input_tokens: 150000, total_tokens: 150500 },
+    },
+  }));
+} else if (prompt.includes("Resuming task from handover snapshot")) {
+  console.log(JSON.stringify({
+    event: "result",
+    result: {
+      conversation_id: "conv-fresh-1",
+      response: "Restored.",
+      usage: { input_tokens: 4000, total_tokens: 4200 },
+    },
+  }));
+} else {
+  console.log(JSON.stringify({
+    event: "result",
+    result: {
+      conversation_id: "conv-default",
+      response: "ok",
+    },
+  }));
+}
+`;
+  fs.writeFileSync(mockScript, scriptContent, { mode: 0o755 });
+  return mockScript;
+}
+
+test("runCompactionJob returns false when missing conversation or synthesis fails", async () => {
+  const harness = createHarness();
+  const chatId = 2001;
+  const controller = new AbortController();
+
+  const missingResult = await runCompactionJob(harness as any, { chatId, kind: "compact" }, controller, () => false);
+  assert.equal(missingResult, false);
+
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const os = await import("node:os");
+  const failScript = path.join(os.tmpdir(), `mock-ret-fail-${Date.now()}.sh`);
+  fs.writeFileSync(failScript, '#!/bin/sh\necho "boom" >&2\nexit 1\n', { mode: 0o755 });
+  harness.config.agy.bin = failScript;
+
+  await harness.state.setSession(chatId, {
+    conversationId: "conv-fail",
+    settings: { workspace: harness.config.agy.workspace },
+  });
+  const failResult = await runCompactionJob(harness as any, { chatId, kind: "compact" }, controller, () => false);
+  assert.equal(failResult, false);
+
+  fs.unlinkSync(failScript);
+  harness.cleanup();
+});
+
+test("runCompactionJob ignores 'message is not modified' without duplicate replyWithHtml fallback", async () => {
+  const harness = createHarness();
+  const chatId = 2002;
+  const controller = new AbortController();
+  const fs = await import("node:fs");
+  const mockScript = await writeMockCompactionBin("mock-not-modified");
+  harness.config.agy.bin = mockScript;
+
+  const origEdit = harness.telegram.editMessageText.bind(harness.telegram);
+  harness.telegram.editMessageText = async (cId: any, msgId: number, text: string, markup?: any, parseMode?: string) => {
+    if (text.includes("Context compacted successfully")) {
+      throw new Error("Bad Request: message is not modified");
+    }
+    return origEdit(cId, msgId, text, markup, parseMode);
+  };
+
+  await harness.state.setSession(chatId, {
+    conversationId: "conv-orig",
+    settings: { model: "gemini-2.5-pro", workspace: harness.config.agy.workspace },
+    contextTokens: "150k",
+  });
+
+  const ok = await runCompactionJob(harness as any, { chatId, kind: "compact" }, controller, () => false);
+  assert.equal(ok, true);
+
+  const summaryReplies = harness.telegram.sentTexts().filter((t) => t.includes("Context compacted successfully"));
+  assert.equal(summaryReplies.length, 0, "Should not send a duplicate reply on 'message is not modified'");
+
+  fs.unlinkSync(mockScript);
+  harness.cleanup();
+});
+
+test("runCompactionJob falls back to replyWithHtml when final editMessageText fails", async () => {
+  const harness = createHarness();
+  const chatId = 2003;
+  const controller = new AbortController();
+  const fs = await import("node:fs");
+  const mockScript = await writeMockCompactionBin("mock-edit-fallback");
+  harness.config.agy.bin = mockScript;
+
+  const origEdit = harness.telegram.editMessageText.bind(harness.telegram);
+  harness.telegram.editMessageText = async (cId: any, msgId: number, text: string, markup?: any, parseMode?: string) => {
+    if (text.includes("Context compacted successfully")) {
+      throw new Error("Bad Request: message to edit not found");
+    }
+    return origEdit(cId, msgId, text, markup, parseMode);
+  };
+
+  await harness.state.setSession(chatId, {
+    conversationId: "conv-orig",
+    settings: { model: "gemini-2.5-pro", workspace: harness.config.agy.workspace },
+    contextTokens: "150k",
+  });
+
+  const ok = await runCompactionJob(harness as any, { chatId, kind: "compact" }, controller, () => false);
+  assert.equal(ok, true);
+
+  const summaryReplies = harness.telegram.sentTexts().filter((t) => t.includes("Context compacted successfully"));
+  assert.equal(summaryReplies.length, 1, "Should fall back to replyWithHtml when edit fails");
+
+  fs.unlinkSync(mockScript);
+  harness.cleanup();
+});
+
+test("runPromptJob skips followUp when compaction fails and always cleans up controller", async () => {
+  const harness = createHarness();
+  const { runPromptJob } = await import("../src/usecases/prompt-job.js");
+  const chatId = 2004;
+
+  // Missing conversation -> compaction returns false -> followUp must not run
+  await runPromptJob(harness as any, { chatId, kind: "compact", followUp: "usage" }, () => false);
+  const texts = harness.telegram.sentTexts();
+  assert.equal(texts.length, 1);
+  assert.match(texts[0], /No active AGY conversation to compact/);
+  assert.equal(harness.controllers.size, 0, "Controller must be removed after compact job");
+
+  // Unexpected exception inside compact job -> controller must still be deleted in finally
+  const origSession = harness.state.session.bind(harness.state);
+  harness.state.session = (() => { throw new Error("state exploded"); }) as any;
+  await assert.rejects(
+    () => runPromptJob(harness as any, { chatId, kind: "compact", followUp: "usage" }, () => false),
+    /state exploded/
+  );
+  harness.state.session = origSession;
+  assert.equal(harness.controllers.size, 0, "Controller must be cleaned up even when runCompactionJob throws");
+
+  harness.cleanup();
+});
+
+test("runPromptJob chains followUp report after successful compaction", async () => {
+  const harness = createHarness();
+  const { runPromptJob } = await import("../src/usecases/prompt-job.js");
+  const chatId = 2005;
+  const fs = await import("node:fs");
+  const mockScript = await writeMockCompactionBin("mock-chain");
+  harness.config.agy.bin = mockScript;
+
+  await harness.state.setSession(chatId, {
+    conversationId: "conv-chain-orig",
+    settings: { model: "gemini-2.5-pro", workspace: harness.config.agy.workspace },
+    contextTokens: "150k",
+  });
+
+  await runPromptJob(harness as any, { chatId, kind: "compact", followUp: "context" }, () => false);
+
+  const sent = harness.telegram.sentTexts();
+  assert.ok(
+    sent.some((t) => /Checking active context|Active Context|Context check error/i.test(t)),
+    `Expected chained context follow-up activity, got: ${JSON.stringify(sent)}`
+  );
+  assert.equal(harness.controllers.size, 0, "Controller must be cleaned up after chained followUp");
+
+  fs.unlinkSync(mockScript);
+  harness.cleanup();
+});
+
 
 

@@ -403,8 +403,13 @@ export async function runCompactionJob(
           "HTML"
         );
         delivered = true;
-      } catch {
-        // Fall back to sending a new message if the progress message can no longer be edited.
+      } catch (error) {
+        // Ignore "message is not modified" to avoid sending a duplicate summary message.
+        const msg = error instanceof Error ? error.message : String(error);
+        if (/message is not modified/i.test(msg)) {
+          delivered = true;
+        }
+        // Otherwise fall back to sending a new message if the progress message can no longer be edited.
       }
     }
     // Avoid sending ackText separately to keep the chat history clean and prevent visual clutter.

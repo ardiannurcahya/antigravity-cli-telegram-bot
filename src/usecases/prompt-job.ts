@@ -142,11 +142,14 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
   let progressMessage: { message_id: number } | null = null;
 
   if (job.kind === "compact") {
-    const compacted = await runCompactionJob(context, job, controller, isCancelled);
-    if (compacted && (job.followUp === "usage" || job.followUp === "context") && !isCancelled() && !controller.signal.aborted) {
-      await runPtyReportJob(context, { ...job, kind: job.followUp }, controller, isCancelled);
+    try {
+      const compacted = await runCompactionJob(context, job, controller, isCancelled);
+      if (compacted && (job.followUp === "usage" || job.followUp === "context") && !isCancelled() && !controller.signal.aborted) {
+        await runPtyReportJob(context, { ...job, kind: job.followUp, followUp: undefined }, controller, isCancelled);
+      }
+    } finally {
+      context.controllers.delete(controllerKey("prompt", job.chatId));
     }
-    context.controllers.delete(controllerKey("prompt", job.chatId));
     return;
   }
 

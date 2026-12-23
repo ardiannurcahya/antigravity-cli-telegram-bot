@@ -9,6 +9,7 @@
 import { cleanAnsi, parseDurationToMinutes, parseTokenValue, stripProgressBar } from "./report-text.js";
 import { formatTokenCount } from "./usage-math.js";
 import { getModelMaxContext } from "../models.js";
+import { escapeHtml } from "../telegram/markdown-renderer.js";
 import type { SessionState } from "../types.js";
 
 /** A single quota limit (weekly or five-hour) within a model section. */
@@ -283,24 +284,26 @@ export function formatThreadContextSection(
   modelId?: string | null
 ): string {
   const header = "<b>Thread Context</b>";
-  if (!session?.conversationId && !session?.contextTokens) {
+  if (!session?.conversationId) {
     return `${header}\n• Active: No active conversation`;
   }
 
-  const maxTokens = getModelMaxContext(modelId ?? null);
+  const resolvedModelId = modelId ?? session.lastRun?.model ?? null;
+  const maxTokens = getModelMaxContext(resolvedModelId);
   const maxLabel = formatTokenCount(maxTokens) || `${maxTokens.toLocaleString("en-US")}`;
 
   if (session.contextTokens) {
     const parsedTokens = parseTokenValue(session.contextTokens);
-    const pct = typeof session.contextPercentage === "number" && !Number.isNaN(session.contextPercentage)
-      ? Math.min(100, Math.max(0, Math.round(session.contextPercentage)))
-      : (parsedTokens != null && maxTokens > 0
-        ? Math.min(100, Math.round((parsedTokens / maxTokens) * 100))
+    const pct = parsedTokens != null && maxTokens > 0
+      ? Math.min(100, Math.round((parsedTokens / maxTokens) * 100))
+      : (typeof session.contextPercentage === "number" && !Number.isNaN(session.contextPercentage)
+        ? Math.min(100, Math.max(0, Math.round(session.contextPercentage)))
         : undefined);
     const emoji = contextHealthEmoji(pct);
-    const tokenDisplay = parsedTokens != null
+    const rawTokenDisplay = parsedTokens != null
       ? (formatTokenCount(parsedTokens) || session.contextTokens)
       : session.contextTokens;
+    const tokenDisplay = escapeHtml(rawTokenDisplay);
     const pctSuffix = pct !== undefined ? ` (${pct}%)` : "";
     return `${header}\n• Active: ${emoji ? `${emoji} ` : ""}${tokenDisplay} / ${maxLabel}${pctSuffix}`;
   }
