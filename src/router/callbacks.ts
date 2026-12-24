@@ -6,10 +6,12 @@ import { escapeHtml } from "../telegram.js";
 import { isTopicSession, settingsFor, updateSessionSettings, type SettingsOutputFormat } from "../domain/settings.js";
 import { resolveWorkspacePath } from "../domain/workspace.js";
 import {
+  autoCompactKeyboard,
   backKeyboard,
   button,
   cliOptionsKeyboard,
   cliToolsKeyboard,
+  contextActionsKeyboard,
   effortKeyboard,
   menuProfileKeyboard,
   modeKeyboard,
@@ -33,6 +35,7 @@ import { resetForumTopicNameIfAutoRenamed } from "../usecases/topic-reset.js";
 import { handleForkCommand } from "../usecases/fork-command.js";
 import { handleRewindCommand } from "../usecases/rewind-command.js";
 import { handleCronCallback } from "../usecases/cron-command.js";
+import { autoCompactStatusHtml, setAutoCompactSettings } from "../usecases/auto-compact.js";
 import type { TelegramCallbackQuery } from "../types.js";
 import { isWhisperInstalled, warmupWhisperLocal } from "../stt/stt-service.js";
 import { authorizedCallback } from "./auth.js";
@@ -250,6 +253,26 @@ async function handleCliAction(context: AppContext, chatId: import("../types.js"
 
 async function toggleSetting(context: AppContext, chatId: import("../types.js").ChatId, messageId: number, option: string): Promise<void> {
   const settings = settingsFor(context, chatId);
+  if (option === "autocompact") {
+    await setAutoCompactSettings(context, chatId, { autoCompact: !settings.autoCompact });
+    await context.telegram.editMessageText(
+      chatId,
+      messageId,
+      autoCompactStatusHtml(context, chatId),
+      autoCompactKeyboard(context, chatId),
+      "HTML"
+    );
+    return;
+  }
+  if (option === "autocompact:context") {
+    const updated = await setAutoCompactSettings(context, chatId, { autoCompact: !settings.autoCompact });
+    await context.telegram.editMessageReplyMarkup(
+      chatId,
+      messageId,
+      contextActionsKeyboard(Boolean(updated.autoCompact))
+    ).catch(() => undefined);
+    return;
+  }
   if (option === "autotopic") {
     const nextAutoTopic = !settings.autoTopicRename;
     await updateSessionSettings(context, chatId, { autoTopicRename: nextAutoTopic });

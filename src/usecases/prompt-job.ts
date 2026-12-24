@@ -4,14 +4,14 @@ import path from "node:path";
 import type { AppContext } from "../context.js";
 import { controllerKey } from "../context.js";
 import { createMainKeyboard } from "../keyboards.js";
-import { modelLabel, getActiveModels } from "../models.js";
+import { getModelMaxContext, modelLabel } from "../models.js";
 import { formatModelDisplay, isOrchestratorModel } from "../domain/orchestrator.js";
 import type { QueueJob } from "../queue.js";
 import { escapeHtml, findReferencedMediaFiles, formatTelegramHtml } from "../telegram.js";
 import { formatStepUpdate, runAgy } from "../agy-runner.js";
 import { getUsageQuota, parseContext, parseContextMetrics, parseCredits, parseUsageQuota, parseTokenValue, runPtyCommand } from "../pty-runner.js";
 import { settingsFor } from "../domain/settings.js";
-import { addUsage, formatTokenCount } from "../domain/usage-math.js";
+import { addUsage, formatTokenCount, resolveSessionContextMetrics } from "../domain/usage-math.js";
 import { buildTelemetryQuoteBlock } from "../domain/telemetry.js";
 import { formatThreadContextSection } from "../domain/quota-report.js";
 import { reply, replyWithFormattedResponse, replyWithHtml, type SentMessage } from "../ui/reply.js";
@@ -19,6 +19,7 @@ import { usageText } from "../ui/messages.js";
 import { contextActionsKeyboard, usageActionsKeyboard } from "../ui/inline-keyboards.js";
 import { refreshActiveMenu } from "../ui/screens.js";
 import { runCompactionJob } from "./compaction.js";
+import { maybeEnqueueAutoCompact } from "./auto-compact.js";
 import { runBtwJob } from "./btw-command.js";
 import { clearSentImagePaths, detectAndSendGeneratedImages } from "./image-detection.js";
 import { parseChatTarget } from "../telegram/client.js";
@@ -115,7 +116,7 @@ async function runPtyReportJob(context: AppContext, job: QueueJob & { kind: PtyR
     }
     if (progressMessage) await context.telegram.editMessageText(job.chatId, progressMessage.message_id, spec.doneMessage).catch(() => undefined);
     const replyMarkup = job.kind === "context"
-      ? contextActionsKeyboard()
+      ? contextActionsKeyboard(Boolean(settingsFor(context, job.chatId).autoCompact))
       : job.kind === "usage"
         ? usageActionsKeyboard(Boolean(session?.conversationId))
         : createMainKeyboard(settingsFor(context, job.chatId));
@@ -174,6 +175,11 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
   let disableProgressEdits = false;
   let progressTimeout: NodeJS.Timeout | null = null;
   let wsNotice = "";
+  let postTurnAutoCompactArgs: {
+    chatId: typeof job.chatId;
+    contextPercentage?: number;
+    isSubagentWaiting: boolean;
+  } | null = null;
   try {
     await context.telegram.sendChatAction(job.chatId);
     typingInterval = setInterval(() => {
@@ -363,7 +369,7 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
       ? localPromptTokens
       : (result.activeInputTokens ?? result.usage?.input_tokens ?? result.usage?.total_tokens);
     const formattedTokens = formatTokenCount(initialActiveTokens);
-    const maxTokens = getActiveModels().find((m) => m.id === (result.model || settings.model))?.maxContextWindow || 1_000_000;
+    const maxTokens = getModelMaxContext(result.model || settings.model || null);
     const initialContextPct = initialActiveTokens ? Math.min(100, Math.round((initialActiveTokens / maxTokens) * 100)) : undefined;
 
     const cumulativeUsage = addUsage(latestSession?.usageTotals, result.usage);
@@ -376,6 +382,7 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
       settings: latestSession?.settings || settings,
       lastRun,
       usageTotals: cumulativeUsage,
+      turnsSinceLastAutoCompact: (latestSession?.turnsSinceLastAutoCompact ?? 0) + 1,
       ...(formattedTokens ? { contextTokens: formattedTokens, contextPercentage: initialContextPct } : {}),
       updatedAt: new Date().toISOString(),
     });
@@ -448,7 +455,9 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
         if (priorSessionTokens != null && priorSessionTokens > 0) {
           resolvedTokens = priorSessionTokens;
           resolvedMax = maxTokens;
-          resolvedPct = latestSession?.contextPercentage;
+          resolvedPct = maxTokens > 0
+            ? Math.min(100, Math.round((priorSessionTokens / maxTokens) * 100))
+            : latestSession?.contextPercentage;
         } else {
           const fallback = localPromptTokens > 0
             ? localPromptTokens
@@ -706,6 +715,17 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
       await probeContext();
     }
 
+    if (effectiveConvId && !isCancelled() && !controller.signal.aborted) {
+      const resolvedAfterProbe = getResolvedActiveMetrics();
+      postTurnAutoCompactArgs = {
+        chatId: job.chatId,
+        contextPercentage:
+          resolvedAfterProbe.pct ??
+          resolveSessionContextMetrics(context.state.session(job.chatId), result.model || settings.model).percentage,
+        isSubagentWaiting: Boolean(result.subagentState?.isWaitingTurn),
+      };
+    }
+
     // Auto-rename topic after Turn 1 if enabled
     const autoRenameEnabled = settings.autoTopicRename ?? context.config.telegram.autoTopicRename ?? false;
     const { chatId: targetChatId, threadId: effectiveThreadId } = resolveEffectiveForumThreadId(
@@ -782,5 +802,22 @@ export async function runPromptJob(context: AppContext, job: QueueJob, isCancell
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     context.controllers.delete(controllerKey("prompt", job.chatId));
     clearSentImagePaths(job.chatId);
+    if (postTurnAutoCompactArgs && !isCancelled() && !controller.signal.aborted) {
+      const evalArgs = postTurnAutoCompactArgs;
+      const runTrigger = () => {
+        maybeEnqueueAutoCompact({
+          context,
+          chatId: evalArgs.chatId,
+          trigger: "threshold",
+          contextPercentage: evalArgs.contextPercentage,
+          isSubagentWaiting: evalArgs.isSubagentWaiting,
+        });
+      };
+      if (job.id && context.queue?.statusForChat?.(job.chatId)?.active?.id === job.id) {
+        setImmediate(runTrigger);
+      } else {
+        runTrigger();
+      }
+    }
   }
 }

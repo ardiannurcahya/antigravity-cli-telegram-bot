@@ -254,6 +254,7 @@ system prefix.
 | `/sandbox on\|off` | Enable or disable sandbox when server policy permits it. |
 | `/verbose [detailed\|compact\|silent]` | Set progress verbosity (`silent` skips the initial startup bubble unless telemetry is `progress`). |
 | `/telemetry [inline\|message\|progress\|off]` | Set post-prompt telemetry display mode for the current session or topic. |
+| `/autocompact [on [pct] [idle_min]\|off]` | Configure opt-in silent background auto-compaction for the current topic or chat. |
 | `/session` | Show active conversation and runtime settings. |
 | `/usage` | Check live models & quota limits from AGY interactive PTY. |
 | `/quota` | Alias for `/usage`. |
@@ -538,6 +539,11 @@ following variables are supported:
 | `MAX_QUEUE_SIZE` | `8` | Maximum queued prompts across chats. |
 | `MENU_PROFILE` | `mixed` | Default /menu layout profile: `mixed`, `daily`, or `dev`. |
 | `TELEMETRY_POST_PROMPT` | `message` | Post-prompt telemetry block mode: `message`, `inline`, `progress`, or `off`. |
+| `AUTO_COMPACT_DEFAULT` | `0` | Global opt-in default for silent auto-compaction (`0` or `1`). |
+| `AUTO_COMPACT_THRESHOLD_PCT` | `65` | Post-turn context percentage threshold for silent auto-compaction (`40`–`90`). |
+| `AUTO_COMPACT_IDLE_MINUTES` | `180` | Idle minutes before background auto-compaction triggers (`0` disables, `15`–`1440`). |
+| `AUTO_COMPACT_IDLE_MIN_PCT` | `30` | Minimum context percentage required for idle auto-compaction (`15`–`80`). |
+| `AUTO_COMPACT_SWEEP_INTERVAL_MIN` | `15` | Interval in minutes for the background idle auto-compaction sweep. |
 | `TELEGRAM_AUTO_TOPIC_RENAME` | `0` | Automatically rename Telegram forum topics with a compact 1-emoji label after Turn 1 and reset on `/new`. |
 | `TELEGRAM_ENABLE_TOPICS` | `0` | Treat unthreaded supergroup messages as General forum topic (`1`) for topic operations. |
 | `TELEGRAM_AUTO_TOPIC_MODEL` | Empty | Optional model override for topic short-name generation (falls back to `AGY_MODEL` or `STT_AGY_MODEL`). |

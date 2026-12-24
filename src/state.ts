@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { ChatId, InFlightJob, PersistedState, SessionState, TopicDefaults } from "./types.js";
+import type { ChatId, InFlightJob, PersistedState, SessionSettings, SessionState, TopicDefaults } from "./types.js";
 
 export class StateStore {
   private data: PersistedState = { updateOffset: 0, sessions: {} };
@@ -69,6 +69,7 @@ export class StateStore {
     return true;
   }
 
+  public allSessions(): Array<[string, SessionState]> { return Object.entries(this.data.sessions); }
   public session(chatId: ChatId): SessionState | null { return this.data.sessions[String(chatId)] || null; }
   public async resetSession(chatId: ChatId, preserveSettings = true, preserveWorkspace?: boolean): Promise<void> {
     const existing = this.data.sessions[String(chatId)];
@@ -87,16 +88,28 @@ export class StateStore {
         mode,
         verbose,
         telemetryPostPrompt,
+        autoCompact,
+        autoCompactThresholdPct,
+        autoCompactIdleMinutes,
+        autoCompactIdleMinPct,
         ...restSettings
       } = existing.settings;
-      if (!keepWorkspace) {
-        restSettings.workspace = null;
+      const nextRest: Partial<SessionSettings> = { ...restSettings };
+      const hasTopicDefaults = Boolean(this.data.topicDefaults?.[String(chatId)]);
+      if (!isTopic && !hasTopicDefaults) {
+        if (autoCompact !== undefined) nextRest.autoCompact = autoCompact;
+        if (autoCompactThresholdPct !== undefined) nextRest.autoCompactThresholdPct = autoCompactThresholdPct;
+        if (autoCompactIdleMinutes !== undefined) nextRest.autoCompactIdleMinutes = autoCompactIdleMinutes;
+        if (autoCompactIdleMinPct !== undefined) nextRest.autoCompactIdleMinPct = autoCompactIdleMinPct;
       }
-      const hasCustomSettings = Object.values(restSettings).some((val) => val !== undefined && val !== null);
+      if (!keepWorkspace) {
+        nextRest.workspace = null;
+      }
+      const hasCustomSettings = Object.values(nextRest).some((val) => val !== undefined && val !== null);
       if (hasCustomSettings) {
         this.data.sessions[String(chatId)] = {
           settings: {
-            ...restSettings,
+            ...nextRest,
             continueSession: false,
             newProject: false,
           },
