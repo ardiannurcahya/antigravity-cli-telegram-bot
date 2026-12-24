@@ -294,6 +294,7 @@ export function parseStreamOutput(stdout: string): AgyResult {
   let sessionDurationMs: number | null = null;
   let numTurns: number | null = null;
   let toolCalls = 0;
+  const seenToolStepIndices = new Set<number>();
   let executionError = "";
 
   const flushCurrentTurn = (): void => {
@@ -343,7 +344,12 @@ export function parseStreamOutput(stdout: string): AgyResult {
       }
 
       if (isTool) {
-        toolCalls += 1;
+        if (stepIndex === null) {
+          toolCalls += 1;
+        } else if (!seenToolStepIndices.has(stepIndex)) {
+          seenToolStepIndices.add(stepIndex);
+          toolCalls += 1;
+        }
         hasEncounteredToolCall = true;
         flushCurrentTurn();
         currentStepIndex = null;
